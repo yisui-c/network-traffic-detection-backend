@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>登录 · 企业网络流量攻击检测系统</title>
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+  body{
+    display:grid;place-items:center;min-height:100vh;padding:24px;
+    background:
+      radial-gradient(900px 500px at 18% 12%, rgba(56,189,248,.10), transparent 60%),
+      radial-gradient(700px 420px at 84% 82%, rgba(240,75,75,.07), transparent 62%),
+      var(--bg);
+  }
+  .login-card{
+    width:min(400px,92vw);background:var(--card);
+    border:1px solid var(--line-strong);border-radius:12px;
+    padding:32px 30px 26px;position:relative;
+  }
+  .login-card::before{
+    content:'';position:absolute;left:30px;top:0;width:44px;height:3px;
+    background:var(--accent);border-radius:0 0 3px 3px;
+  }
+  .login-head{margin-bottom:22px}
+  .login-head h1{font-size:19px;font-weight:600;letter-spacing:.5px}
+  .login-head p{font-size:12px;color:var(--tx2);margin-top:6px}
+
+  .tabs{display:flex;gap:4px;background:var(--card2);border-radius:8px;padding:3px;margin-bottom:20px}
+  .tabs button{
+    flex:1;font-size:13px;padding:8px 0;border:none;border-radius:6px;
+    background:none;color:var(--tx2);cursor:pointer;font-family:inherit;transition:.15s;
+  }
+  .tabs button.on{background:var(--card);color:var(--tx)}
+
+  .field{margin-bottom:14px}
+  .field label{display:block;font-size:12px;color:var(--tx2);margin-bottom:7px}
+  .field input{
+    width:100%;padding:10px 12px;font-size:13px;
+    background:var(--card2);color:var(--tx);
+    border:1px solid var(--line-control);border-radius:6px;font-family:inherit;
+  }
+  .field input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+  .field .hint{font-size:11px;color:var(--tx2);margin-top:5px}
+
+  .err{
+    font-size:12px;color:#ff7a7a;background:rgba(240,75,75,.10);
+    border:1px solid rgba(240,75,75,.30);border-radius:6px;
+    padding:8px 12px;margin-bottom:14px;display:none;
+  }
+  .err.show{display:block}
+  .ok{
+    font-size:12px;color:#4ade80;background:rgba(34,197,94,.10);
+    border:1px solid rgba(34,197,94,.30);border-radius:6px;
+    padding:8px 12px;margin-bottom:14px;display:none;
+  }
+  .ok.show{display:block}
+
+  .submit{
+    width:100%;padding:11px;font-size:13.5px;font-weight:500;
+    background:rgba(56,189,248,.14);border:1px solid var(--line-control);
+    color:var(--accent);border-radius:6px;cursor:pointer;font-family:inherit;transition:.15s;
+  }
+  .submit:hover{background:rgba(56,189,248,.22)}
+  .submit:disabled{opacity:.5;cursor:not-allowed}
+
+  .foot{
+    margin-top:20px;padding-top:16px;border-top:1px dashed var(--line);
+    font-size:11px;color:var(--tx2);line-height:1.7;
+  }
+  .foot code{
+    font-family:ui-monospace,Consolas,monospace;
+    background:var(--card2);padding:1px 6px;border-radius:4px;color:var(--tx);
+  }
+</style>
+</head>
+<body>
+<div class="login-card">
+  <div class="login-head">
+    <h1>企业网络流量攻击检测系统</h1>
+    <p>CIC-IDS-2017 · LightGBM · 实时流量研判</p>
+  </div>
+
+  <div class="tabs">
+    <button id="tabLogin" class="on" type="button">登录</button>
+    <button id="tabRegister" type="button">注册</button>
+  </div>
+
+  <div class="err" id="errBox"></div>
+  <div class="ok" id="okBox"></div>
+
+  <form id="form">
+    <div class="field">
+      <label for="username">用户名</label>
+      <input type="text" id="username" autocomplete="username" placeholder="请输入用户名">
+      <div class="hint" id="userHint" hidden>3~32 位，仅字母、数字、下划线</div>
+    </div>
+    <div class="field">
+      <label for="password">密码</label>
+      <input type="password" id="password" autocomplete="current-password" placeholder="请输入密码">
+      <div class="hint" id="pwdHint" hidden>至少 6 位</div>
+    </div>
+    <button class="submit" id="submitBtn" type="submit">登 录</button>
+  </form>
+
+  <div class="foot">
+    初始管理员：<code>admin</code> / <code>admin123</code><br>
+    该账号由 <code>init.sql</code> 预置，首次部署后请立即修改密码。
+    <div style="margin-top:8px">
+      角色说明：<b>admin</b> 可处置告警、查看操作日志；新注册账号为 <b>viewer</b>，只能查看大屏与检测记录。
+    </div>
+  </div>
+</div>
+
+<script>
+const API = '';
+let mode = 'login';
+
+const $ = id => document.getElementById(id);
+
+function setMode(next){
+  mode = next;
+  const isLogin = next === 'login';
+  $('tabLogin').classList.toggle('on', isLogin);
+  $('tabRegister').classList.toggle('on', !isLogin);
+  $('submitBtn').textContent = isLogin ? '登 录' : '注 册';
+  $('userHint').hidden = isLogin;
+  $('pwdHint').hidden = isLogin;
+  $('password').setAttribute('autocomplete', isLogin ? 'current-password' : 'new-password');
+  hideMessages();
+}
+
+function hideMessages(){
+  $('errBox').classList.remove('show');
+  $('okBox').classList.remove('show');
+}
+
+function showError(msg){
+  const box = $('errBox');
+  box.textContent = msg;
+  box.classList.add('show');
+  $('okBox').classList.remove('show');
+}
+
+function showOk(msg){
+  const box = $('okBox');
+  box.textContent = msg;
+  box.classList.add('show');
+  $('errBox').classList.remove('show');
+}
+
+async function post(path, body){
+  const res = await fetch(API + path, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body)
+  });
+  const data = await res.json().catch(() => ({}));
+  if(!res.ok){
+    // FastAPI 的校验错误是数组，业务错误是字符串
+    const d = data.detail;
+    let msg = '请求失败';
+    if(typeof d === 'string') msg = d;
+    else if(Array.isArray(d) && d.length) msg = d[0].msg || '参数不合法';
+    throw new Error(msg);
+  }
+  return data;
+}
+
+$('tabLogin').onclick = () => setMode('login');
+$('tabRegister').onclick = () => setMode('register');
+
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  hideMessages();
+
+  const username = $('username').value.trim();
+  const password = $('password').value;
+
+  if(!username){ showError('请输入用户名'); return; }
+  if(!password){ showError('请输入密码'); return; }
+  if(mode === 'register'){
+    if(!/^[A-Za-z0-9_]{3,32}$/.test(username)){
+      showError('用户名需 3~32 位，仅字母、数字、下划线'); return;
+    }
+    if(password.length < 6){ showError('密码至少 6 位'); return; }
+  }
+
+  const btn = $('submitBtn');
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = mode === 'login' ? '登录中…' : '注册中…';
+
+  try{
+    if(mode === 'register'){
+      const user = await post('/api/auth/register', {username, password});
+      showOk(`账号 ${user.username} 创建成功，请登录`);
+      setMode('login');
+      $('username').value = username;
+      $('password').value = '';
+      $('password').focus();
+      $('okBox').textContent = `账号 ${user.username} 创建成功，请登录`;
+      $('okBox').classList.add('show');
+      return;
+    }
+
+    const data = await post('/api/auth/login', {username, password});
+    localStorage.setItem('ntad.token', data.access_token);
+    localStorage.setItem('ntad.user', JSON.stringify(data.user));
+    btn.textContent = '登录成功，正在进入…';
+    location.href = '/';
+  }catch(err){
+    showError(err.message || '操作失败');
+  }finally{
+    btn.disabled = false;
+    if(mode === 'login' && btn.textContent !== '登录成功，正在进入…'){
+      btn.textContent = label;
+    }
+  }
+};
+
+// 已登录直接跳过大屏
+if(localStorage.getItem('ntad.token')){
+  location.href = '/';
+}
+</script>
+</body>
+</html>

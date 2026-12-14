@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>操作日志 · 企业网络流量攻击检测系统</title>
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+  .role-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+               font-size:11px;color:var(--tx2);margin:-6px 0 14px;
+               padding:7px 10px;border:1px solid var(--line);border-radius:6px;
+               background:var(--card2)}
+  .role-banner b{color:var(--tx);font-weight:500}
+  .gate{max-width:560px;margin:80px auto;text-align:center;padding:28px}
+  .gate h2{font-size:18px;margin-bottom:10px}
+  .gate p{font-size:12px;color:var(--tx2);line-height:1.8}
+  .gate a{display:inline-block;margin-top:16px}
+  .gate[hidden],.content[hidden]{display:none}
+  .log-meta{display:flex;align-items:center;gap:12px;margin-bottom:14px;font-size:12px;color:var(--tx2)}
+  .pager{padding-top:12px}
+  .pager button{padding:6px 10px;font-size:12px}
+  .pager button:disabled{opacity:.4;cursor:not-allowed}
+  .mono{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:var(--tx2)}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo"></div>
+    <div>
+      <h1>操作日志</h1>
+      <div class="sub">登录、处置与系统操作审计</div>
+    </div>
+    <nav class="nav">
+      <a href="/">大屏</a>
+      <a href="/flows.html">检测记录</a>
+      <a href="/model.html">模型指标</a>
+      <a href="/simulate.html">实时接收</a>
+      <a href="/batch.html">批量检测</a>
+      <a href="/logs.html" class="on">操作日志</a>
+      <a href="/login.html" id="navLogin">登录</a>
+    </nav>
+  </div>
+  <div class="badges">
+    <div class="badge" id="roleBadge">-</div>
+  </div>
+</header>
+
+<div class="role-banner" id="roleBanner">
+  <b id="roleName">检查登录状态…</b>
+  <span id="roleCap"></span>
+</div>
+
+<section class="panel gate" id="gate" hidden>
+  <h2>需要管理员权限</h2>
+  <p>操作日志只对 admin 角色开放。当前账号没有权限查看全量审计记录。</p>
+  <p>可以用管理员账号登录，或返回大屏继续只读浏览。</p>
+  <a class="btn primary" href="/login.html">去登录</a>
+</section>
+
+<section class="panel content" id="content" hidden>
+  <div class="log-meta">
+    <span id="totalInfo">-</span>
+    <button class="btn" id="reloadBtn" type="button">刷新</button>
+  </div>
+  <table>
+    <thead>
+      <tr><th style="width:150px">时间</th><th style="width:120px">操作者</th><th style="width:130px">动作</th><th style="width:150px">对象</th><th>详情</th></tr>
+    </thead>
+    <tbody id="body"><tr><td colspan="5" class="empty-row">加载中…</td></tr></tbody>
+  </table>
+  <div class="pager">
+    <span id="pageInfo"></span>
+    <button id="prevBtn">上一页</button>
+    <button id="nextBtn">下一页</button>
+  </div>
+</section>
+
+<script>
+const PAGE_SIZE = 20;
+let page = 0;
+
+function $(id){ return document.getElementById(id); }
+function user(){
+  try{ return JSON.parse(localStorage.getItem('ntad.user') || 'null'); }
+  catch(e){ return null; }
+}
+function fmtTime(s){ return s ? String(s).replace('T',' ').slice(0,19) : '-'; }
+function esc(s){
+  return String(s == null ? '' : s)
+    .replace(/\uFFFD/g,'-')
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+async function api(path){
+  const token = localStorage.getItem('ntad.token');
+  const headers = token ? {'Authorization':'Bearer ' + token} : {};
+  const res = await fetch(path, {headers});
+  if(!res.ok){
+    const text = (await res.text()).slice(0,160);
+    throw new Error(res.status + ' ' + text);
+  }
+  return res.json();
+}
+
+function renderIdentity(){
+  const u = user();
+  const badge = $('roleBadge'), name = $('roleName'), cap = $('roleCap');
+  if(!u){
+    badge.textContent = '未登录';
+    name.textContent = '未登录 · 只读浏览';
+    cap.textContent = '操作日志需要管理员登录。';
+    return;
+  }
+  const label = u.role === 'admin' ? '管理员' : '只读用户';
+  badge.textContent = u.username + ' · ' + label;
+  badge.className = 'badge' + (u.role === 'admin' ? ' on' : '');
+  name.textContent = u.username + ' · ' + label;
+  cap.textContent = u.role === 'admin'
+    ? '可查看全量操作日志。'
+    : '当前为只读角色，不能查看操作日志。';
+}
+
+async function loadLogs(){
+  try{
+    const q = new URLSearchParams({limit: PAGE_SIZE, offset: page * PAGE_SIZE});
+    const data = await api('/api/logs?' + q.toString());
+    $('totalInfo').textContent = '共 ' + data.total + ' 条';
+    $('body').innerHTML = data.items.length ? data.items.map(l=>`
+      <tr>
+        <td class="mono">${fmtTime(l.create_time)}</td>
+        <td>${esc(l.username)}</td>
+        <td>${esc(l.action)}</td>
+        <td>${esc((l.target_type || '-') + (l.target_id != null ? ' #' + l.target_id : ''))}</td>
+        <td>${esc(l.detail || '-')}</td>
+      </tr>`).join('') : '<tr><td colspan="5" class="empty-row">暂无操作日志</td></tr>';
+
+    const pages = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
+    if(page >= pages) page = pages - 1;
+    $('pageInfo').textContent = '第 ' + (page + 1) + ' / ' + pages + ' 页';
+    $('prevBtn').disabled = page === 0;
+    $('nextBtn').disabled = page >= pages - 1;
+  }catch(e){
+    $('body').innerHTML = '<tr><td colspan="5" class="empty-row" style="color:var(--atk)">加载失败：' + esc(e.message) + '</td></tr>';
+  }
+}
+
+$('reloadBtn').onclick = ()=>{ loadLogs(); };
+$('prevBtn').onclick = ()=>{ if(page > 0){ page--; loadLogs(); } };
+$('nextBtn').onclick = ()=>{ page++; loadLogs(); };
+
+(function(){
+  const el = $('navLogin');
+  if(!el) return;
+  const u = user();
+  if(u){
+    el.textContent = u.username + ' · ' + (u.role === 'admin' ? '管理员' : '只读用户') + ' · 退出';
+    el.title = '点击退出登录';
+    el.onclick = ()=>{
+      localStorage.removeItem('ntad.token');
+      localStorage.removeItem('ntad.user');
+      location.reload();
+    };
+  }else{
+    el.title = '点击前往登录';
+    el.onclick = ()=>{ location.href = '/login.html'; };
+  }
+})();
+
+renderIdentity();
+if(user() && user().role === 'admin'){
+  $('content').hidden = false;
+  loadLogs();
+}else{
+  $('gate').hidden = false;
+}
+</script>
+</body>
+</html>

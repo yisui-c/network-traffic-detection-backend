@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>模型指标 · 企业网络流量攻击检测系统</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+  .kpi4{grid-template-columns:repeat(4,1fr)}
+  .wrap{display:grid;grid-template-columns:1.25fr 1fr;gap:14px;margin-bottom:14px}
+  .wrap2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  #cmChart{height:460px}
+  .train-info{display:grid;grid-template-columns:auto 1fr;gap:9px 16px;font-size:12px}
+  .train-info .k{color:var(--tx2)}
+  .train-info .v{font-variant-numeric:tabular-nums}
+  .pass-list{display:flex;flex-direction:column;gap:9px;font-size:12px}
+  .pass-item{display:flex;align-items:center;gap:8px}
+  .tick{width:14px;text-align:center;font-size:13px}
+  .tick.y{color:var(--ok)} .tick.n{color:var(--warn)}
+  .rare-tip{font-size:11px;color:var(--tx2);line-height:1.8;margin-top:12px;
+            border-top:1px dashed var(--line);padding-top:10px}
+  .bar-cell{display:flex;align-items:center;gap:8px}
+  .mini-bar{width:56px;height:5px;background:var(--card2);border-radius:3px;overflow:hidden}
+  .mini-bar i{display:block;height:100%;background:var(--accent)}
+  .num{font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo"></div>
+    <div>
+      <h1>模型指标</h1>
+      <div class="sub">LightGBM 在测试集上的实测表现</div>
+    </div>
+    <nav class="nav">
+      <a href="/">大屏</a>
+      <a href="/flows.html">检测记录</a>
+      <a href="/model.html" class="on">模型指标</a>
+      <a href="/simulate.html">实时接收</a>
+      <a href="/batch.html">批量检测</a>
+      <a href="/logs.html" id="logsNav" hidden>操作日志</a>
+      <a href="/login.html" id="navLogin">登录</a>
+    </nav>
+  </div>
+  <div class="badges">
+    <div class="badge" id="badge">-</div>
+  </div>
+</header>
+
+<section class="kpi kpi4">
+  <div class="card ok"><div class="lbl">总体准确率</div><div class="val" id="kAcc">-</div></div>
+  <div class="card"><div class="lbl">攻击召回率</div><div class="val" id="kRec">-</div></div>
+  <div class="card warn"><div class="lbl">误报率 FPR</div><div class="val" id="kFpr">-</div></div>
+  <div class="card"><div class="lbl">宏平均 F1（族级）</div><div class="val" id="kF1">-</div></div>
+</section>
+
+<section class="wrap">
+  <div class="panel">
+    <h2>混淆矩阵<span class="tip">离线测试集快照 · 按真实类别归一化，对角线越亮越好</span></h2>
+    <div id="cmChart"></div>
+  </div>
+  <div class="panel">
+    <h2>测试集评估与达标情况<span class="tip">离线测试集结果，不随实时流量更新</span></h2>
+    <div class="train-info" id="trainInfo"></div>
+    <div style="margin-top:18px">
+      <div style="font-size:12px;color:var(--tx2);margin-bottom:10px">验收指标</div>
+      <div class="pass-list" id="passList"></div>
+    </div>
+    <p class="rare-tip" id="rareTip"></p>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>分类别指标<span class="tip">support 为测试集真实样本数</span></h2>
+  <table>
+    <thead>
+      <tr>
+        <th>标签</th><th style="width:110px">精确率</th><th style="width:110px">召回率</th>
+        <th style="width:110px">F1</th><th style="width:100px">样本数</th>
+      </tr>
+    </thead>
+    <tbody id="clsBody"><tr><td colspan="5" class="empty-row">加载中…</td></tr></tbody>
+  </table>
+  <p class="rare-tip" id="metricNote">
+    <b>口径说明：</b>XSS 子类精确召回较低，主要在同族内误判为 Brute Force；仅 3/130 被判为正常。Web Attack 族级召回 98.83%。上方四项「达标」均按<b>族级</b>口径判定（9 族中 7 个常见族，最小族召回为僵尸网络 92.33%）；下方按 15 个标签列出的明细仅供定位问题，不参与达标判定。
+  </p>
+</section>
+
+<script>
+const API = '';
+
+async function api(path){
+  const token = localStorage.getItem('ntad.token');
+  const headers = token ? {'Authorization': 'Bearer ' + token} : {};
+  const res = await fetch(API + path, {headers});
+  if(!res.ok) throw new Error(res.status + ' ' + (await res.text()).slice(0,160));
+  return res.json();
+}
+
+function pct(v, digits = 2){
+  return v === undefined || v === null ? '-' : (v * 100).toFixed(digits) + '%';
+}
+function clean(s){ return String(s).replace(/\uFFFD/g, '-'); }
+
+let chart;
+
+function renderConfusion(m){
+  const labels = m.confusion_labels.map(clean);
+  const matrix = m.confusion_matrix;
+
+  const data = [];
+  let maxCount = 0;
+  for(let i = 0; i < matrix.length; i++){
+    const rowSum = matrix[i].reduce((a, b) => a + b, 0) || 1;
+    for(let j = 0; j < matrix[i].length; j++){
+      const raw = matrix[i][j];
+      if(raw > maxCount) maxCount = raw;
+      data.push({ value: [j, i, rowSum ? raw / rowSum : 0], raw, rowSum });
+    }
+  }
+
+  chart = echarts.init(document.getElementById('cmChart'));
+  chart.setOption({
+    grid: { left: 8, right: 24, top: 38, bottom: 96, containLabel: true },
+    tooltip: {
+      backgroundColor: '#111a2e', borderColor: '#1f2b45',
+      textStyle: { color: '#e6edf7', fontSize: 12 },
+      formatter: p => {
+        const [x, y, v] = p.value;
+        return `真实: ${labels[y]}<br>预测: ${labels[x]}<br>占比: ${(p.data.rowSum ? p.data.raw / p.data.rowSum * 100 : 0).toFixed(2)}%<br>条数: ${p.data.raw}`;
+      }
+    },
+    xAxis: {
+      type: 'category', data: labels, splitArea: { show: true },
+      name: '预测类型',
+      nameLocation: 'end',
+      nameGap: 34,
+      nameTextStyle: { color: '#8b9bb4', fontSize: 11, align: 'right', verticalAlign: 'top' },
+      axisLabel: { color: '#8b9bb4', fontSize: 10, rotate: 45, interval: 0 },
+      axisLine: { lineStyle: { color: '#1f2b45' } }
+    },
+    yAxis: {
+      type: 'category', data: labels, splitArea: { show: true },
+      name: '真实类型',
+      nameLocation: 'end',
+      nameGap: 14,
+      nameTextStyle: { color: '#8b9bb4', fontSize: 11, align: 'left', verticalAlign: 'bottom' },
+      axisLabel: { color: '#8b9bb4', fontSize: 10, interval: 0 },
+      axisLine: { lineStyle: { color: '#1f2b45' } }
+    },
+    visualMap: {
+      min: 0, max: 1, calculable: true, orient: 'horizontal',
+      left: 'center', bottom: 8, itemWidth: 12, itemHeight: 90,
+      textStyle: { color: '#8b9bb4', fontSize: 11 },
+      inRange: { color: ['#16203a', '#1e3a5f', '#2563a8', '#38bdf8'] }
+    },
+    series: [{
+      type: 'heatmap', data,
+      itemStyle: { borderColor: '#0a0f1c', borderWidth: 1 },
+      emphasis: { itemStyle: { borderColor: '#38bdf8', borderWidth: 1.5 } }
+    }]
+  });
+
+  window.addEventListener('resize', () => chart.resize());
+}
+
+function renderClasses(m){
+  const body = document.getElementById('clsBody');
+  const rows = Object.entries(m.per_class)
+    .sort((a, b) => b[1].support - a[1].support);
+
+  body.innerHTML = rows.map(([label, v])=>{
+    const rare = v.support < 100;
+    const color = rare ? 'var(--warn)' : 'var(--tx)';
+    return `<tr>
+      <td style="color:${color}">${clean(label)}${rare ? ' <span style="font-size:10px;color:var(--warn)">稀有</span>' : ''}</td>
+      <td>
+        <div class="bar-cell">
+          <span class="num" style="color:var(--tx2);width:52px">${pct(v.precision, 1)}</span>
+          <span class="mini-bar"><i style="width:${(v.precision*100).toFixed(0)}%"></i></span>
+        </div>
+      </td>
+      <td>
+        <div class="bar-cell">
+          <span class="num" style="color:var(--tx2);width:52px">${pct(v.recall, 1)}</span>
+          <span class="mini-bar"><i style="width:${(v.recall*100).toFixed(0)}%;background:${v.recall < 0.9 ? 'var(--warn)' : 'var(--accent)'}"></i></span>
+        </div>
+      </td>
+      <td class="num" style="color:var(--tx2)">${pct(v.f1, 1)}</td>
+      <td class="num" style="color:var(--tx2)">${v.support.toLocaleString()}</td>
+    </tr>`;
+  }).join('');
+}
+
+const PASS_LABEL = {
+  accuracy: '准确率',
+  macro_f1: '宏平均 F1（族级）',
+  min_recall: '最小族召回',
+  fpr: '误报率'
+};
+
+async function load(){
+  try{
+    const meta = await api('/api/model/metrics');
+    const m = meta.metrics || {};
+
+    document.getElementById('badge').className = 'badge on';
+    document.getElementById('badge').textContent = `模型 ${meta.stem}`;
+
+    document.getElementById('kAcc').textContent = pct(m.accuracy);
+    document.getElementById('kRec').textContent = pct(m.attack_recall);
+    document.getElementById('kFpr').textContent = pct(m.fpr, 3);
+    document.getElementById('kF1').textContent = pct(m.macro_f1_family != null ? m.macro_f1_family : m.macro_f1_common);
+
+    document.getElementById('trainInfo').innerHTML = `
+      <span class="k">算法</span><span class="v">LightGBM（${(m.params && m.params.n_estimators) || 200} 棵树）</span>
+      <span class="k">特征维度</span><span class="v">${m.n_features} 维</span>
+      <span class="k">训练样本</span><span class="v">${(m.n_train || 0).toLocaleString()}</span>
+      <span class="k">测试样本</span><span class="v">${(m.n_test || 0).toLocaleString()}</span>
+      <span class="k">训练耗时</span><span class="v">${Math.round(m.train_seconds || 0)} 秒</span>
+      <span class="k">混淆情况</span><span class="v">误报 ${m.fp} 条 / 漏报 ${m.fn} 条</span>
+      <span class="k">类别不平衡</span><span class="v">class_weight=${(m.params && m.params.class_weight) || '-'}</span>`;
+
+    document.getElementById('passList').innerHTML = Object.entries(m.pass || {})
+      .map(([k, ok]) => `<div class="pass-item">
+        <span class="tick ${ok ? 'y' : 'n'}">${ok ? '✓' : '!'}</span>
+        <span style="color:${ok ? 'var(--tx)' : 'var(--warn)'}">${PASS_LABEL[k] || k}</span>
+        <span style="margin-left:auto;font-size:11px;color:var(--tx2)">${ok ? '达标' : '未达标'}</span>
+      </div>`).join('');
+
+    const rare = Object.keys(m.rare_under_100 || {});
+    document.getElementById('rareTip').innerHTML = rare.length
+      ? `离线测试集（共 ${(m.n_test || 0).toLocaleString()} 条）中，以下类别样本数较少（不足 100 条），召回率波动较大，解读时需注意：<br>` +
+        rare.map(k => {
+          const v = m.rare_under_100[k] || {};
+          return `· ${clean(k)}（测试样本 ${v.support} 条，召回 ${pct(v.recall, 1)}）`;
+        }).join('<br>')
+      : '所有类别测试样本数均超过 100。';
+
+    renderConfusion(m);
+    renderClasses(m);
+  }catch(e){
+    document.getElementById('badge').className = 'badge off';
+    document.getElementById('badge').textContent = '加载失败';
+    document.getElementById('clsBody').innerHTML =
+      '<tr><td colspan="5" class="empty-row" style="color:var(--atk)">' + e.message + '</td></tr>';
+  }
+}
+
+load();
+</script>
+
+<script>
+(function(){
+  var el = document.getElementById('navLogin');
+  var logs = document.getElementById('logsNav');
+  if(!el) return;
+  try{
+    var raw = localStorage.getItem('ntad.user');
+    if(raw){
+      var u = JSON.parse(raw);
+      var label = u.role === 'admin' ? '管理员' : '只读用户';
+      el.textContent = u.username + ' · ' + label + ' · 退出';
+      el.title = '点击退出登录';
+      if(logs) logs.hidden = u.role !== 'admin';
+      el.onclick = function(){
+        localStorage.removeItem('ntad.token');
+        localStorage.removeItem('ntad.user');
+        location.reload();
+      };
+    }else{
+      el.title = '点击前往登录';
+      if(logs) logs.hidden = true;
+      el.onclick = function(){ location.href = '/login.html'; };
+    }
+  }catch(e){}
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>检测记录 · 企业网络流量攻击检测系统</title>
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+  .filters{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+  .filters label{font-size:12px;color:var(--tx2)}
+  .head-bar{display:flex;align-items:center;gap:16px;margin-bottom:14px}
+  .head-bar .total{font-size:12px;color:var(--tx2)}
+  .head-bar .grow{margin-left:auto;display:flex;gap:10px;align-items:center}
+  .res-big{font-size:22px;font-weight:600;margin-bottom:4px}
+  .res-big.atk{color:var(--atk)} .res-big.ok{color:var(--ok)}
+  .meta{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;
+        font-size:12px;margin:14px 0 18px}
+  .meta .k{color:var(--tx2)}
+  .feat-title{font-size:12px;color:var(--tx2);margin-bottom:8px}
+  .feat-note{font-size:11px;color:var(--tx2);line-height:1.7;margin:-2px 0 10px}
+  .feat-group{border:1px solid var(--line);border-radius:7px;padding:10px 12px;margin-bottom:10px;background:var(--card2)}
+  .feat-group h4{font-size:12px;color:var(--tx);font-weight:500;margin:0 0 8px}
+  .feat-group h4 span{font-size:10px;color:var(--tx2);font-weight:400;margin-left:6px}
+  .model-panel{border:1px solid var(--line-strong);border-radius:8px;padding:12px 14px;
+               margin:14px 0 18px;background:linear-gradient(180deg,rgba(56,189,248,.05),var(--card2))}
+  .model-title{font-size:12px;color:var(--tx);font-weight:500;margin-bottom:4px}
+  .model-sub{font-size:11px;color:var(--tx2);line-height:1.7;margin-bottom:10px}
+  .prob-row{display:grid;grid-template-columns:150px minmax(80px,1fr) 58px;gap:8px;
+            align-items:center;margin-bottom:5px;font-size:11px}
+  .prob-name{color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .prob-row.top1 .prob-name{color:var(--atk);font-weight:500}
+  .prob-row.top2 .prob-name{color:var(--warn)}
+  .prob-track{height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+  .prob-fill{height:100%;border-radius:4px;background:var(--line-strong)}
+  .prob-row.top1 .prob-fill{background:var(--atk)}
+  .prob-row.top2 .prob-fill{background:var(--warn)}
+  .prob-pct{text-align:right;color:var(--tx2);font-variant-numeric:tabular-nums}
+  .prob-row.top1 .prob-pct{color:var(--tx)}
+  .model-note{font-size:10px;color:var(--tx2);line-height:1.6;margin-top:8px}
+  tbody tr{cursor:pointer}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo"></div>
+    <div>
+      <h1>检测记录</h1>
+      <div class="sub">全量流量判定结果 · 点击任意一行查看模型判断与特征</div>
+    </div>
+    <nav class="nav">
+      <a href="/">大屏</a>
+      <a href="/flows.html" class="on">检测记录</a>
+      <a href="/model.html">模型指标</a>
+      <a href="/simulate.html">实时接收</a>
+      <a href="/batch.html">批量检测</a>
+      <a href="/logs.html" id="logsNav" hidden>操作日志</a>
+      <a href="/login.html" id="navLogin">登录</a>
+    </nav>
+  </div>
+  <div class="badges">
+    <div class="badge" id="dbBadge">-</div>
+  </div>
+</header>
+
+<section class="panel">
+  <div class="head-bar">
+    <div class="filters" style="margin:0">
+      <label>攻击族</label>
+      <select id="fFamily"><option value="">全部</option></select>
+      <label>判定</label>
+      <select id="fAttack">
+        <option value="">全部</option>
+        <option value="true">仅攻击</option>
+        <option value="false">仅正常</option>
+      </select>
+    </div>
+    <div class="grow">
+      <span class="total" id="totalInfo">-</span>
+      <button class="btn" id="reloadBtn">刷新</button>
+    </div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:150px">时间</th>
+        <th style="width:120px">样本编号</th>
+        <th>判定结果</th>
+        <th style="width:110px">攻击族</th>
+        <th style="width:90px">置信度</th>
+        <th style="width:80px">类型</th>
+      </tr>
+    </thead>
+    <tbody id="body"><tr><td colspan="6" class="empty-row">加载中…</td></tr></tbody>
+  </table>
+
+  <div class="pager">
+    <span id="pageInfo"></span>
+    <button id="prevBtn">上一页</button>
+    <button id="nextBtn">下一页</button>
+  </div>
+</section>
+
+<div class="drawer-mask" id="drawerMask"></div>
+<aside class="drawer" id="drawer">
+  <div class="drawer-head">
+    <h3>检测详情</h3>
+    <button class="close" id="drawerClose">关闭</button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+
+<script>
+const API = '';
+const PAGE_SIZE = 20;
+let page = 0;
+
+async function api(path){
+  const token = localStorage.getItem('ntad.token');
+  const headers = token ? {'Authorization': 'Bearer ' + token} : {};
+  const res = await fetch(API + path, {headers});
+  if(!res.ok) throw new Error(res.status + ' ' + (await res.text()).slice(0, 160));
+  return res.json();
+}
+
+function fmtTime(s){ return s ? String(s).replace('T',' ').slice(0,19) : '-'; }
+
+const FEATURE_GROUPS = [
+  {name:'IAT 时间间隔', test:n=>n.includes('IAT')},
+  {name:'TCP 标志位', test:n=>n.includes('Flag')},
+  {name:'子流 / Bulk', test:n=>n.includes('Subflow') || n.includes('Bulk')},
+  {name:'TCP 窗口', test:n=>n.includes('Win')},
+  {name:'Active / Idle', test:n=>n.startsWith('Active') || n.startsWith('Idle')},
+  {name:'包长分布', test:n=>n.includes('Length') || n.includes('Packet Size') || n.includes('Segment Size') || n.startsWith('min_seg')},
+  {name:'流级速率 / 包数', test:n=>n.includes('Packets') || n.includes('Bytes/s') || n.includes('Flow') || n.includes('Port') || n.includes('Down/Up') || n.startsWith('act_data')},
+  {name:'其他', test:()=>true}
+];
+
+function groupedFeatures(features){
+  const groups = FEATURE_GROUPS.map(g=>({name:g.name, items:[]}));
+  Object.entries(features || {}).forEach(([name, value])=>{
+    const idx = FEATURE_GROUPS.findIndex(g=>g.test(name));
+    groups[idx < 0 ? groups.length - 1 : idx].items.push([name, value]);
+  });
+  return groups.filter(g=>g.items.length);
+}
+
+function featureGroupsHtml(features, title){
+  const groups = groupedFeatures(features);
+  const total = Object.keys(features || {}).length;
+  return `
+    <div class="feat-title">${title || '入模特征'}（${total} 项，按特征族分组）</div>
+    <div class="feat-note">按特征族查看本条样本取值，便于快速定位。</div>
+    ${groups.map(g=>`
+      <div class="feat-group">
+        <h4>${g.name}<span>${g.items.length} 项</span></h4>
+        <div class="feat-grid">
+          ${g.items.map(([k,v])=>`<div class="k">${k}</div><div class="v">${Number(v).toFixed(4)}</div>`).join('')}
+        </div>
+      </div>`).join('')}`;
+}
+
+function decisionPanelHtml(d){
+  if(!d) return '';
+  const ranked = Object.entries(d.probabilities || {}).sort((a,b)=>b[1]-a[1]);
+  if(!ranked.length) return '';
+  const maxP = Math.max(Number(ranked[0][1]), 0.000001);
+  const rows = ranked.map(([name, p], i)=>{
+    const cls = i === 0 ? 'top1' : (i === 1 ? 'top2' : '');
+    const pct = Number(p) * 100;
+    return `
+      <div class="prob-row ${cls}">
+        <span class="prob-name">${name.replace(/\uFFFD/g,'-')}</span>
+        <span class="prob-track"><i class="prob-fill" style="width:${(Number(p)/maxP*100).toFixed(1)}%"></i></span>
+        <span class="prob-pct">${pct.toFixed(2)}%</span>
+      </div>`;
+  }).join('');
+  return `
+    <div class="model-panel">
+      <div class="model-title">模型判断概率</div>
+      <div class="model-sub">
+        Top1：<b>${String(d.top1).replace(/\uFFFD/g,'-')}</b>；
+        与第二名差距 <b>${Number(d.margin || 0).toFixed(2)}</b> 个百分点；
+        复算耗时 ${Number(d.cost_ms || 0).toFixed(1)} ms
+      </div>
+      ${rows}
+      <div class="model-note">这里显示的是模型对 15 个类别的输出概率，不是 68 维输入特征；上方特征区才是流量特征。</div>
+    </div>`;
+}
+
+async function loadFamilies(){
+  try{
+    const stats = await api('/api/stats/overview');
+    const sel = document.getElementById('fFamily');
+    const seen = new Set();
+    stats.by_family.forEach(f=>{
+      if(seen.has(f.family)) return;
+      seen.add(f.family);
+      const o = document.createElement('option');
+      o.value = f.family; o.textContent = f.family;
+      sel.appendChild(o);
+    });
+    document.getElementById('dbBadge').textContent = '共 ' + stats.total_flows + ' 条记录';
+    document.getElementById('dbBadge').className = 'badge on';
+  }catch(e){
+    document.getElementById('dbBadge').textContent = '数据库未连接';
+    document.getElementById('dbBadge').className = 'badge off';
+  }
+}
+
+async function loadFlows(){
+  const family = document.getElementById('fFamily').value;
+  const atk = document.getElementById('fAttack').value;
+  const q = new URLSearchParams({limit: PAGE_SIZE, offset: page * PAGE_SIZE});
+  if(family) q.set('family', family);
+  if(atk) q.set('is_attack', atk);
+
+  const body = document.getElementById('body');
+  try{
+    const data = await api('/api/flows?' + q.toString());
+    document.getElementById('totalInfo').textContent = `共 ${data.total} 条，第 ${page + 1} 页`;
+
+    body.innerHTML = data.items.length ? data.items.map(f=>`
+      <tr data-id="${f.id}">
+        <td style="color:var(--tx2)">${fmtTime(f.create_time)}</td>
+        <td style="color:var(--tx2);font-size:11px">#${f.id}</td>
+        <td style="color:${f.is_attack?'var(--atk)':'var(--ok)'}">${f.predict_label.replace(/\uFFFD/g,'-')}</td>
+        <td style="color:var(--tx2)">${f.family}</td>
+        <td style="color:var(--tx2)">${(f.confidence*100).toFixed(2)}%</td>
+        <td><span class="sev ${f.is_attack?'高':'低'}">${f.is_attack?'攻击':'正常'}</span></td>
+      </tr>`).join('')
+      : '<tr><td colspan="6" class="empty-row">没有符合条件的记录</td></tr>';
+
+    body.querySelectorAll('tr[data-id]').forEach(tr=>{
+      tr.onclick = ()=> showDetail(tr.dataset.id);
+    });
+
+    const pages = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
+    if(page >= pages) page = pages - 1;
+    document.getElementById('pageInfo').textContent = `第 ${page + 1} / ${pages} 页`;
+    document.getElementById('prevBtn').disabled = page === 0;
+    document.getElementById('nextBtn').disabled = page >= pages - 1;
+  }catch(e){
+    body.innerHTML = '<tr><td colspan="6" class="empty-row" style="color:var(--atk)">加载失败: ' + e.message + '</td></tr>';
+  }
+}
+
+async function showDetail(id){
+  const drawer = document.getElementById('drawer');
+  const mask = document.getElementById('drawerMask');
+  const box = document.getElementById('drawerBody');
+  box.innerHTML = '<div class="empty-row">加载中…</div>';
+  drawer.classList.add('show');
+  mask.classList.add('show');
+
+  try{
+    // 直查单条：不再依赖"前 200 条"的客户端缓存，翻到第 11 页之后也能打开
+    const [data, decision] = await Promise.all([
+      api('/api/flows?id=' + encodeURIComponent(id)),
+      api('/api/flows/' + encodeURIComponent(id) + '/decision').catch(()=>null)
+    ]);
+    const flow = data.items && data.items[0];
+    if(!flow){
+      box.innerHTML = '<div class="empty-row">记录不存在（该编号已被清理或从未存在）</div>';
+      return;
+    }
+
+    const feats = Object.entries(flow.features);
+    box.innerHTML = `
+      <div class="res-big ${flow.is_attack?'atk':'ok'}">${flow.predict_label.replace(/\uFFFD/g,'-')}</div>
+      <div style="font-size:12px;color:var(--tx2)">${flow.is_attack ? '判定为攻击流量' : '判定为正常流量'}</div>
+      <div class="meta">
+        <span class="k">数据来源</span><span>数据集特征样本（无真实 IP）</span>
+        <span class="k">样本编号</span><span>#${flow.id}</span>
+        <span class="k">攻击族</span><span>${flow.family}</span>
+        <span class="k">置信度</span><span>${(flow.confidence*100).toFixed(4)}%</span>
+        <span class="k">检测时间</span><span>${fmtTime(flow.create_time)}</span>
+      </div>
+      ${decisionPanelHtml(decision)}
+      ${featureGroupsHtml(flow.features, '入模特征')}`;
+  }catch(e){
+    box.innerHTML = '<div class="empty-row" style="color:var(--atk)">加载失败: ' + e.message + '</div>';
+  }
+}
+
+function closeDrawer(){
+  document.getElementById('drawer').classList.remove('show');
+  document.getElementById('drawerMask').classList.remove('show');
+}
+
+document.getElementById('drawerClose').onclick = closeDrawer;
+document.getElementById('drawerMask').onclick = closeDrawer;
+document.addEventListener('keydown', e=>{ if(e.key === 'Escape') closeDrawer(); });
+
+document.getElementById('fFamily').onchange = ()=>{ page = 0; loadFlows(); };
+document.getElementById('fAttack').onchange = ()=>{ page = 0; loadFlows(); };
+document.getElementById('prevBtn').onclick = ()=>{ if(page > 0){ page--; loadFlows(); } };
+document.getElementById('nextBtn').onclick = ()=>{ page++; loadFlows(); };
+document.getElementById('reloadBtn').onclick = ()=>{ loadFlows(); };
+
+async function init(){
+  await loadFamilies();
+
+  const params = new URLSearchParams(location.search);
+
+  // 从大屏柱状图点进来时带 ?family=xxx，预选该族
+  const wanted = params.get('family');
+  const sel = document.getElementById('fFamily');
+  if(wanted && [...sel.options].some(o => o.value === wanted)){
+    sel.value = wanted;
+  }
+
+  // 从首页「查看全部告警」点进来时带 ?is_attack=true
+  const attack = params.get('is_attack');
+  const attackSel = document.getElementById('fAttack');
+  if(attack === 'true' || attack === 'false') attackSel.value = attack;
+
+  loadFlows();
+}
+
+init();
+</script>
+
+<script>
+(function(){
+  var el = document.getElementById('navLogin');
+  var logs = document.getElementById('logsNav');
+  if(!el) return;
+  try{
+    var raw = localStorage.getItem('ntad.user');
+    if(raw){
+      var u = JSON.parse(raw);
+      var label = u.role === 'admin' ? '管理员' : '只读用户';
+      el.textContent = u.username + ' · ' + label + ' · 退出';
+      el.title = '点击退出登录';
+      if(logs) logs.hidden = u.role !== 'admin';
+      el.onclick = function(){
+        localStorage.removeItem('ntad.token');
+        localStorage.removeItem('ntad.user');
+        location.reload();
+      };
+    }else{
+      el.title = '点击前往登录';
+      if(logs) logs.hidden = true;
+      el.onclick = function(){ location.href = '/login.html'; };
+    }
+  }catch(e){}
+})();
+</script>
+</body>
+</html>

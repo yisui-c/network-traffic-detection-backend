@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>实时接收 · 企业网络流量攻击检测系统</title>
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+  .wrap{display:grid;grid-template-columns:340px 1fr;gap:14px;align-items:start}
+  .src-line{display:flex;justify-content:space-between;gap:10px;font-size:12px;
+            color:var(--tx2);padding:8px 0;border-bottom:1px dashed var(--line)}
+  .src-line b{color:var(--tx);font-weight:500;font-variant-numeric:tabular-nums}
+  .state{display:flex;align-items:center;gap:8px;font-size:13px;margin:14px 0 8px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--tx2);flex-shrink:0}
+  .dot.on{background:var(--ok);box-shadow:0 0 8px rgba(34,197,94,.6)}
+  .dot.off{background:var(--tx2)}
+  .dot.err{background:var(--atk);box-shadow:0 0 8px rgba(240,75,75,.5)}
+  .hint{font-size:11px;color:var(--tx2);line-height:1.8;
+        border-top:1px dashed var(--line);padding-top:12px}
+  .hint b{color:var(--tx);font-weight:500}
+  .hint code{font-family:ui-monospace,Consolas,monospace;color:var(--accent)}
+
+  .errbar{display:flex;align-items:center;gap:10px;font-size:12px;color:#ff6b6b;
+          background:rgba(240,75,75,.1);border:1px solid rgba(240,75,75,.32);
+          border-radius:6px;padding:8px 10px;line-height:1.5}
+  .errbar[hidden]{display:none}
+  .errbar span{flex:1;word-break:break-all}
+  .errbar button{font-size:12px;color:#ff6b6b;background:none;border:none;
+                 cursor:pointer;font-family:inherit;text-decoration:underline;flex-shrink:0}
+  .errbar button:hover{color:#fff}
+
+  .range-box{border-top:1px dashed var(--line);padding-top:12px;margin-top:4px}
+  .range-box label{display:block;font-size:12px;color:var(--tx2);margin-bottom:7px}
+  .range-box input{width:120px}
+  .range-box .btn{padding:6px 10px;font-size:12px}
+  .range-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+
+  .logbox{position:relative;border:1px solid var(--line-strong);border-radius:8px;
+          background:rgba(22,32,58,.35);overflow:hidden}
+  .logbox::after{content:'';position:absolute;left:0;right:6px;bottom:0;height:40px;
+          pointer-events:none;opacity:0;transition:opacity .18s;
+          background:linear-gradient(180deg,rgba(10,15,28,0) 0%,rgba(10,15,28,.92) 82%);
+          border-radius:0 0 7px 7px}
+  .logbox.masked::after{opacity:1}
+
+  .log{position:relative;height:420px;overflow-y:auto;overflow-x:hidden;
+       overscroll-behavior:contain;padding:0 0 4px;
+       scrollbar-width:thin;scrollbar-color:rgba(56,189,248,.26) transparent}
+  .log:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  .log::-webkit-scrollbar{width:6px;height:6px}
+  .log::-webkit-scrollbar-track{background:transparent}
+  .log::-webkit-scrollbar-thumb{background:rgba(56,189,248,.26);border-radius:3px}
+  .log::-webkit-scrollbar-thumb:hover{background:rgba(56,189,248,.45)}
+
+  .lhead{position:sticky;top:0;z-index:1;background:var(--card);
+         display:grid;grid-template-columns:88px 96px 150px auto 78px;align-items:center;
+         padding:0 14px 8px;border-bottom:1px solid var(--line-strong);
+         font-size:11px;font-weight:500;letter-spacing:.04em;color:var(--tx2)}
+  .lhead .r{text-align:right}
+  .lrow{display:grid;grid-template-columns:88px 96px 150px auto 78px;align-items:center;
+        height:44px;padding:0 14px;border-bottom:1px solid var(--line)}
+  .c-time{font-size:11px;font-family:ui-monospace,Consolas,monospace;
+          color:var(--tx2);letter-spacing:.02em}
+  .c-verdict{font-size:12px;font-weight:500;line-height:18px;justify-self:start}
+  .c-verdict.atk{background:rgba(240,75,75,.14);color:#ff6b6b;
+                 border-radius:4px;padding:2px 8px}
+  .c-verdict.ok{color:#4ade80;display:flex;align-items:center;gap:6px;padding:2px 0}
+  .c-verdict.ok::before{content:'';width:2px;height:12px;border-radius:1px;
+                        background:#4ade80;flex-shrink:0}
+  .c-label{font-size:12px;color:var(--tx);white-space:nowrap;overflow:hidden;
+           text-overflow:ellipsis;padding-right:8px}
+  .c-src{font-size:11px;font-family:ui-monospace,Consolas,monospace;
+         color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .c-conf{font-size:12px;font-family:ui-monospace,Consolas,monospace;
+          text-align:right;color:var(--tx);font-variant-numeric:tabular-nums}
+
+  @keyframes rowIn{
+    from{opacity:0;transform:translateY(8px);background:rgba(56,189,248,.12)}
+    to{opacity:1;transform:none;background:transparent}
+  }
+  @keyframes rowInAtk{
+    from{opacity:0;transform:translateY(8px);background:rgba(240,75,75,.14)}
+    to{opacity:1;transform:none;background:transparent}
+  }
+  .lrow.is-new{animation:rowIn .42s cubic-bezier(.22,.7,.3,1) both}
+  .lrow.is-new.is-atk{animation-name:rowInAtk}
+
+  .pill{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);
+        height:28px;display:none;align-items:center;gap:8px;padding:0 12px;
+        border-radius:999px;background:rgba(22,32,58,.92);border:1px solid var(--line-strong);
+        color:var(--accent);font-family:inherit;font-size:12px;white-space:nowrap;
+        cursor:pointer;z-index:3}
+  .pill.on{display:inline-flex}
+  .pill:hover{border-color:rgba(56,189,248,.5)}
+  .pill b{font-weight:500;font-size:11px;font-family:ui-monospace,Consolas,monospace;
+          background:rgba(56,189,248,.14);border-radius:999px;padding:1px 6px}
+  .pill b[hidden]{display:none}
+
+  .lempty{display:flex;flex-direction:column;align-items:center;gap:6px;padding:148px 16px 0}
+  .lempty .et{font-size:13px;color:var(--tx2)}
+  .lempty .es{font-size:12px;color:var(--tx2)}
+  .lempty.warn .et{color:var(--warn)}
+
+  .logfoot{display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+           margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);
+           font-size:12px;color:var(--tx2);min-height:30px}
+  .logfoot strong{color:var(--tx);font-weight:500;font-variant-numeric:tabular-nums}
+  .logfoot .sp{flex:1}
+  .logfoot a.btn{text-decoration:none;display:inline-flex;align-items:center;font-size:12px}
+
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;
+    clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+
+  @media (prefers-reduced-motion:reduce){
+    .log{scroll-behavior:auto}
+    .lrow.is-new{animation:none}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo"></div>
+    <div>
+      <h1>实时接收显示器</h1>
+      <div class="sub">外部发生器推送 · 网页只读展示检测结果</div>
+    </div>
+    <nav class="nav">
+      <a href="/">大屏</a>
+      <a href="/flows.html">检测记录</a>
+      <a href="/model.html">模型指标</a>
+      <a href="/simulate.html" class="on">实时接收</a>
+      <a href="/batch.html">批量检测</a>
+      <a href="/logs.html" id="logsNav" hidden>操作日志</a>
+      <a href="/login.html" id="navLogin">登录</a>
+    </nav>
+  </div>
+  <div class="badges">
+    <div class="badge" id="stateBadge">连接中</div>
+  </div>
+</header>
+
+<section class="kpi kpi3">
+  <div class="card"><div class="lbl" id="kSeenLabel">本页已显示</div><div class="val" id="kSeen">0</div></div>
+  <div class="card atk"><div class="lbl">库中累计记录</div><div class="val" id="kTotal">-</div></div>
+  <div class="card warn"><div class="lbl">待处理告警</div><div class="val" id="kPending">-</div></div>
+</section>
+
+<section class="wrap">
+  <div class="panel">
+    <h2>数据源</h2>
+    <div class="src-line"><span>来源</span><b>外部测试集发生器</b></div>
+    <div class="src-line"><span>推送方式</span><b>HTTP / detect/single</b></div>
+    <div class="src-line"><span>网页权限</span><b>只读展示</b></div>
+    <div class="src-line"><span id="srcSeenLabel">本页显示</span><b id="srcSeen">0 条</b></div>
+
+    <div class="range-box">
+      <label for="startId">起始记录编号（只回放这之后的记录）</label>
+      <div class="row">
+        <input type="number" id="startId" min="0" step="1" placeholder="如 1062">
+        <button class="btn primary" id="loadRangeBtn" type="button">加载这段</button>
+      </div>
+      <div class="range-actions">
+        <button class="btn" id="markCurrentBtn" type="button">从当前最新记录开始</button>
+      </div>
+    </div>
+
+    <div class="state">
+      <span class="dot" id="dot"></span>
+      <span id="stateText" style="color:var(--tx2)">连接中…</span>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn" id="pauseBtn" type="button">暂停接收</button>
+    </div>
+
+    <div class="errbar" id="errBar" role="alert" hidden>
+      <span id="errText"></span>
+      <button type="button" id="errRetry">重试</button>
+    </div>
+
+    <p class="hint">
+      <b>页面说明：</b>实时展示检测引擎判定的流量结果，新记录到达后自动刷新。<br>
+      <b>推送流量：</b>在终端执行 <code>python deploy/feed_agent.py --count 30 --interval 1.5</code>，连续送入测试流量。<br>
+    </p>
+  </div>
+
+  <div class="panel">
+    <h2>实时接收流<span class="tip" id="flowTip">等待外部流量</span></h2>
+    <div class="logbox" id="logbox">
+      <div class="log" id="log" tabindex="0" role="log" aria-live="off"
+           aria-label="实时接收日志流，可用上下箭头滚动，End 回到最新">
+        <div class="lhead">
+          <span>时间</span><span>判定</span><span>标签</span><span>来源</span><span class="r">置信度</span>
+        </div>
+        <div id="logBody">
+          <div class="lempty" id="logEmpty">
+            <div class="et">等待外部发生器推送</div>
+            <div class="es">运行 deploy/feed_agent.py 后，这里会逐条显示检测结果</div>
+          </div>
+        </div>
+      </div>
+      <button class="pill" id="pill" type="button" tabindex="-1">
+        ↓ 已暂停跟随 · 回到最新<b id="pillN" hidden>+1</b>
+      </button>
+    </div>
+    <div class="sr-only" id="srAnnounce" role="status" aria-live="polite"></div>
+    <div class="logfoot" id="logFoot"></div>
+  </div>
+</section>
+
+<script>
+(function(){
+'use strict';
+
+var POLL_MS = 1200;
+var MAX_ROWS = 200;
+var ROW_H = 44;
+var FOLLOW_EPS = 2;
+var RESUME_EPS = 8;
+var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+var $ = function(id){ return document.getElementById(id); };
+var logbox = $('logbox'), log = $('log'), body = $('logBody');
+var emptyEl = $('logEmpty'), pillEl = $('pill'), pillNEl = $('pillN');
+var footEl = $('logFoot'), srEl = $('srAnnounce');
+
+var S = {
+  lastSeenId: null,
+  receiving: true,
+  paused: false,
+  unseen: 0,
+  seen: 0,
+  atk: 0,
+  ok: 0,
+  totalFlows: null,
+  pendingTotal: null,
+  inbox: [],
+  errOwner: null,
+  pollTick: 0,
+  rangeMode: false,
+  footKey: ''
+};
+
+var rafId = 0, upTimer = 0, smoothTimer = 0;
+var lastTop = 0, suppressUntil = 0, pollTimer = null;
+
+function api(path, opt){
+  opt = opt || {};
+  var token = localStorage.getItem('ntad.token');
+  if(token){
+    opt.headers = Object.assign({}, opt.headers, {'Authorization':'Bearer ' + token});
+  }
+  return fetch(path, opt).then(function(res){
+    if(!res.ok) return res.text().then(function(t){
+      throw new Error(res.status + ' ' + t.slice(0, 160));
+    });
+    return res.json();
+  });
+}
+
+function clean(v){ return String(v == null ? '' : v).replace(/\uFFFD/g, '-'); }
+
+function fmtTime(s){
+  if(!s) return '-';
+  var m = String(s).match(/\d{2}:\d{2}:\d{2}/);
+  return m ? m[0] : String(s).slice(-8);
+}
+
+function clamp(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }
+
+function confText(v){
+  var n = Number(v);
+  if(!isFinite(n)) n = 0;
+  if(n > 0 && n <= 1) return (n * 100).toFixed(1) + '%';
+  return n.toFixed(1);
+}
+
+function updateCountLabels(){
+  $('kSeenLabel').textContent = S.rangeMode ? '本次新增' : '本页已显示';
+  $('srcSeenLabel').textContent = S.rangeMode ? '本次新增' : '本页显示';
+}
+
+function resetSession(){
+  if(rafId) cancelAnimationFrame(rafId);
+  rafId = 0;
+  S.inbox.length = 0;
+  S.seen = 0;
+  S.atk = 0;
+  S.ok = 0;
+  S.unseen = 0;
+  S.footKey = '';
+  body.innerHTML = '';
+  emptyEl = null;
+  $('kSeen').textContent = '0';
+  $('srcSeen').textContent = '0 条';
+  updateCountLabels();
+  renderFooter();
+}
+
+var srBuf = {n:0, atk:0}, srTimer = 0;
+function announce(n, atkN){
+  if(!srEl || !n) return;
+  srBuf.n += n; srBuf.atk += atkN;
+  clearTimeout(srTimer);
+  srTimer = setTimeout(function(){
+    srEl.textContent = '收到 ' + srBuf.n + ' 条，其中攻击 ' + srBuf.atk + ' 条';
+    srBuf.n = 0; srBuf.atk = 0;
+  }, 300);
+}
+
+function isFollowing(){
+  return log.scrollHeight - log.scrollTop - log.clientHeight <= FOLLOW_EPS;
+}
+function distFromBottom(){
+  return log.scrollHeight - log.scrollTop - log.clientHeight;
+}
+function setST(target, smooth){
+  var max = Math.max(0, log.scrollHeight - log.clientHeight);
+  var t = clamp(target, 0, max);
+  var goingDown = t > log.scrollTop;
+  if(smooth && !reduceMotion){
+    if(goingDown) suppressUntil = performance.now() + 700;
+    log.style.scrollBehavior = 'smooth';
+    log.scrollTop = t;
+    clearTimeout(smoothTimer);
+    smoothTimer = setTimeout(function(){ log.style.scrollBehavior = ''; }, 520);
+  }else{
+    log.style.scrollBehavior = 'auto';
+    log.scrollTop = t;
+    log.style.scrollBehavior = '';
+    lastTop = log.scrollTop;
+  }
+}
+function updateMask(){
+  logbox.classList.toggle('masked', log.scrollHeight - log.clientHeight > FOLLOW_EPS);
+}
+function syncPill(){
+  pillEl.classList.toggle('on', S.paused);
+  pillEl.tabIndex = S.paused ? 0 : -1;
+  if(S.unseen > 0){
+    pillNEl.hidden = false;
+    pillNEl.textContent = S.unseen > 99 ? '99+' : '+' + S.unseen;
+  }else{
+    pillNEl.hidden = true;
+  }
+}
+function setPaused(v){
+  if(S.paused === v) return;
+  S.paused = v;
+  if(!v) S.unseen = 0;
+  syncPill();
+}
+
+function sourceLabel(f){
+  if(f.source) return clean(f.source);
+  if(f.sample_id != null) return '样本 #' + clean(f.sample_id);
+  return '外部样本 #' + clean(f.id);
+}
+
+function mkRow(f, animate){
+  var row = document.createElement('div');
+  row.className = 'lrow' + (f.is_attack ? ' is-atk' : '') + (animate ? ' is-new' : '');
+  row.dataset.id = String(f.id);
+  row.title = clean(f.predict_label) + ' · ' + sourceLabel(f);
+
+  var t = document.createElement('span');
+  t.className = 'c-time';
+  t.textContent = fmtTime(f.create_time);
+
+  var v = document.createElement('span');
+  v.className = 'c-verdict ' + (f.is_attack ? 'atk' : 'ok');
+  v.textContent = f.is_attack ? '攻击' : '正常';
+
+  var label = document.createElement('span');
+  label.className = 'c-label';
+  label.textContent = clean(f.predict_label);
+
+  var src = document.createElement('span');
+  src.className = 'c-src';
+  src.textContent = sourceLabel(f);
+
+  var c = document.createElement('span');
+  c.className = 'c-conf';
+  c.textContent = confText(f.confidence);
+
+  row.appendChild(t); row.appendChild(v); row.appendChild(label);
+  row.appendChild(src); row.appendChild(c);
+  return row;
+}
+
+function trimRows(){
+  var rows = body.querySelectorAll('.lrow');
+  var excess = rows.length - MAX_ROWS;
+  if(excess <= 0) return 0;
+  var removedH = 0;
+  var node = body.firstElementChild;
+  while(excess > 0 && node){
+    var next = node.nextElementSibling;
+    if(node !== emptyEl && node.classList && node.classList.contains('lrow')){
+      removedH += node.getBoundingClientRect().height || 0;
+      body.removeChild(node);
+      excess--;
+    }
+    node = next;
+  }
+  return removedH;
+}
+
+function commit(mutate){
+  var following = isFollowing();
+  var prevTop = log.scrollTop;
+  mutate();
+  var removedH = trimRows();
+  if(following){
+    setST(log.scrollHeight, false);
+  }else if(removedH > 0){
+    setST(Math.max(0, prevTop - removedH), false);
+  }
+  updateMask();
+  syncPill();
+}
+
+function scheduleFlush(){
+  if(rafId) return;
+  rafId = requestAnimationFrame(function(){ rafId = 0; flushInbox(); });
+}
+
+function flushInbox(){
+  var items = S.inbox.splice(0, S.inbox.length);
+  if(!items.length) return;
+
+  var animate = !reduceMotion && items.length <= 20;
+  var atkIn = 0;
+  commit(function(){
+    if(emptyEl && emptyEl.parentNode){ emptyEl.remove(); emptyEl = null; }
+    var frag = document.createDocumentFragment();
+    items.forEach(function(f){
+      if(f.is_attack) atkIn++;
+      frag.appendChild(mkRow(f, animate));
+    });
+    body.appendChild(frag);
+  });
+
+  S.seen += items.length;
+  S.atk += atkIn;
+  S.ok += items.length - atkIn;
+  if(S.paused) S.unseen += items.length;
+  announce(items.length, atkIn);
+  renderFooter();
+  $('kSeen').textContent = S.seen;
+  $('srcSeen').textContent = S.seen + ' 条';
+  updateCountLabels();
+}
+
+function renderEmpty(kind){
+  if(kind === 'none'){
+    if(emptyEl && emptyEl.parentNode){ emptyEl.remove(); emptyEl = null; }
+    return;
+  }
+  if(!emptyEl || !emptyEl.parentNode){
+    emptyEl = document.createElement('div');
+    emptyEl.className = 'lempty';
+    emptyEl.id = 'logEmpty';
+    commit(function(){ body.appendChild(emptyEl); });
+  }
+  var et = emptyEl.querySelector('.et');
+  var es = emptyEl.querySelector('.es');
+  emptyEl.classList.toggle('warn', kind === 'error');
+  if(kind === 'error'){
+    et.textContent = '检测服务连接失败';
+    es.textContent = '请确认后端服务已启动，然后点击重试';
+  }else{
+    et.textContent = '等待外部发生器推送';
+    es.textContent = '运行 deploy/feed_agent.py 后，这里会逐条显示检测结果';
+  }
+}
+
+function renderFooter(){
+  var key = S.seen + ':' + S.atk + ':' + S.ok;
+  if(key === S.footKey) return;
+  S.footKey = key;
+  footEl.textContent = '';
+  if(!S.seen){
+    footEl.appendChild(document.createTextNode('尚未收到外部流量'));
+    return;
+  }
+  footEl.appendChild(document.createTextNode(S.rangeMode ? '本次新增 ' : '本页已显示 '));
+  footEl.appendChild(strong(String(S.seen)));
+  footEl.appendChild(document.createTextNode(' 条 · 攻击 '));
+  footEl.appendChild(strong(String(S.atk)));
+  footEl.appendChild(document.createTextNode(' / 正常 '));
+  footEl.appendChild(strong(String(S.ok)));
+  footEl.appendChild(spacer());
+  var a1 = document.createElement('a');
+  a1.className = 'btn';
+  a1.href = '/';
+  a1.textContent = '去大屏';
+  var a2 = document.createElement('a');
+  a2.className = 'btn primary';
+  a2.href = '/flows.html';
+  a2.textContent = '检测记录';
+  footEl.appendChild(a1);
+  footEl.appendChild(a2);
+}
+function strong(t){ var s = document.createElement('strong'); s.textContent = t; return s; }
+function spacer(){ var s = document.createElement('span'); s.className = 'sp'; return s; }
+
+function setStatus(kind, text){
+  var dot = $('dot'), badge = $('stateBadge'), label = $('stateText');
+  dot.className = 'dot ' + (kind === 'ok' ? 'on' : (kind === 'err' ? 'err' : 'off'));
+  label.textContent = text;
+  label.style.color = kind === 'err' ? 'var(--atk)' : 'var(--tx2)';
+  badge.className = 'badge ' + (kind === 'ok' ? 'on' : '');
+  badge.textContent = kind === 'ok' ? '接收中' : (kind === 'err' ? '连接异常' : '已暂停');
+}
+
+function refreshStats(){
+  return api('/api/stats/overview').then(function(s){
+    S.totalFlows = s.total_flows;
+    S.pendingTotal = s.pending_alerts;
+    $('kTotal').textContent = Number(s.total_flows || 0).toLocaleString();
+    $('kPending').textContent = Number(s.pending_alerts || 0).toLocaleString();
+    if(!S.seen && !S.rangeMode){
+      $('flowTip').textContent = Number(s.total_flows || 0).toLocaleString() + ' 条历史记录';
+    }
+  });
+}
+
+function loadInitial(){
+  return api('/api/flows?since_id=0&limit=20').then(function(page){
+    var items = (page.items || []).slice().sort(function(a,b){ return a.id - b.id; });
+    if(items.length){
+      S.lastSeenId = items[items.length - 1].id;
+      S.inbox.push.apply(S.inbox, items);
+      scheduleFlush();
+      $('flowTip').textContent = '已载入最近 ' + items.length + ' 条作为背景';
+    }else{
+      renderEmpty('idle');
+    }
+  });
+}
+
+function fetchAllSince(sinceId){
+  var offset = 0, all = [], total = null, pages = 0;
+  var MAX_PAGES = 100;   // 最多 20,000 条，足够演示
+  function step(){
+    return api('/api/flows?since_id=' + sinceId + '&limit=200&offset=' + offset).then(function(page){
+      var items = page.items || [];
+      if(total === null) total = Number(page.total || 0);
+      all = all.concat(items);
+      offset += items.length;
+      pages++;
+      if(items.length < 200 || offset >= total || pages >= MAX_PAGES) return all;
+      return step();
+    });
+  }
+  return step();
+}
+
+function loadRange(sinceId){
+  if(!Number.isInteger(sinceId) || sinceId < 0){
+    return Promise.reject(new Error('请输入有效的起始记录编号'));
+  }
+  S.rangeMode = true;
+  S.lastSeenId = sinceId;
+  resetSession();
+  $('flowTip').textContent = '正在加载 #' + sinceId + ' 之后的记录';
+
+  return fetchAllSince(sinceId).then(function(items){
+    items.sort(function(a,b){ return a.id - b.id; });
+    if(items.length){
+      S.inbox.push.apply(S.inbox, items);
+      S.lastSeenId = items[items.length - 1].id;
+      scheduleFlush();
+      $('flowTip').textContent = '本轮新增 ' + items.length + ' 条';
+    }else{
+      renderEmpty('idle');
+      $('flowTip').textContent = '#' + sinceId + ' 之后暂无记录，等待新流量';
+    }
+    return items.length;
+  });
+}
+
+function markCurrent(){
+  return api('/api/flows?limit=1').then(function(page){
+    var items = page.items || [];
+    var current = items.length ? Number(items[0].id) : 0;
+    $('startId').value = current;
+    return loadRange(current);
+  });
+}
+
+function pullFlows(){
+  if(S.lastSeenId == null) return Promise.resolve();
+  return api('/api/flows?since_id=' + S.lastSeenId + '&limit=200').then(function(page){
+    var items = (page.items || []).filter(function(f){ return f.id > S.lastSeenId; });
+    items.sort(function(a,b){ return a.id - b.id; });
+    items.forEach(function(f){ S.inbox.push(f); });
+    if(items.length){
+      S.lastSeenId = items[items.length - 1].id;
+      scheduleFlush();
+    }
+  });
+}
+
+function hideErr(){
+  $('errBar').hidden = true;
+  S.errOwner = null;
+}
+function showErr(msg, retry){
+  $('errText').textContent = msg;
+  $('errBar').hidden = false;
+  S.errOwner = retry || null;
+}
+
+function poll(){
+  return refreshStats().then(function(){
+    if(S.receiving && !document.hidden){
+      return pullFlows().then(function(){
+        setStatus('ok', '正在接收外部流量检测结果');
+        if(S.errOwner === poll) hideErr();
+      });
+    }
+    setStatus('idle', S.receiving ? '页面不可见，已暂停拉取' : '已暂停接收');
+  }).catch(function(e){
+    setStatus('err', '连接失败，重试中');
+    renderEmpty('error');
+    showErr('刷新失败：' + e.message, poll);
+  });
+}
+
+$('pauseBtn').addEventListener('click', function(){
+  S.receiving = !S.receiving;
+  $('pauseBtn').textContent = S.receiving ? '暂停接收' : '继续接收';
+  setStatus(S.receiving ? 'ok' : 'idle', S.receiving ? '正在接收外部流量检测结果' : '已暂停接收');
+  if(S.receiving) poll();
+});
+
+$('loadRangeBtn').addEventListener('click', function(){
+  var raw = $('startId').value.trim();
+  if(!/^\d+$/.test(raw)){
+    showErr('起始编号只能是数字，例如 1062', null);
+    return;
+  }
+  loadRange(Number(raw)).then(function(n){
+    hideErr();
+    setStatus('ok', '已加载本轮 ' + n + ' 条记录');
+  }).catch(function(e){
+    showErr('加载失败：' + e.message, null);
+  });
+});
+
+$('markCurrentBtn').addEventListener('click', function(){
+  markCurrent().then(function(n){
+    hideErr();
+    setStatus('ok', '已从当前最新 ' + $('startId').value + ' 之后开始接收');
+  }).catch(function(e){
+    showErr('定位失败：' + e.message, null);
+  });
+});
+
+$('errBar').querySelector('button').addEventListener('click', function(){
+  var retry = S.errOwner;
+  hideErr();
+  if(typeof retry === 'function') retry();
+});
+
+body.addEventListener('animationend', function(e){
+  var t = e.target;
+  if(t && t.nodeType === 1 && t.classList.contains('is-new')) t.classList.remove('is-new');
+});
+
+pillEl.addEventListener('click', function(){
+  setPaused(false);
+  setST(log.scrollHeight, true);
+});
+
+log.addEventListener('scroll', function(){
+  updateMask();
+  var top = log.scrollTop;
+  if(performance.now() < suppressUntil){ lastTop = top; return; }
+  var dist = distFromBottom();
+  if(dist <= RESUME_EPS){
+    if(S.paused) setPaused(false);
+    lastTop = top;
+    return;
+  }
+  if(top < lastTop - 1){
+    clearTimeout(upTimer);
+    upTimer = setTimeout(function(){
+      if(distFromBottom() > RESUME_EPS) setPaused(true);
+    }, 60);
+  }
+  lastTop = top;
+});
+
+log.addEventListener('keydown', function(e){
+  var page = Math.max(ROW_H, log.clientHeight - ROW_H * 2);
+  switch(e.key){
+    case 'ArrowDown': e.preventDefault(); scrollBy(ROW_H); break;
+    case 'ArrowUp': e.preventDefault(); scrollBy(-ROW_H); setPaused(true); break;
+    case 'PageDown': e.preventDefault(); scrollBy(page); break;
+    case 'PageUp': e.preventDefault(); scrollBy(-page); setPaused(true); break;
+    case 'Home': e.preventDefault(); setST(0, false); lastTop = 0; setPaused(true); break;
+    case 'End': e.preventDefault(); setPaused(false); setST(log.scrollHeight, true); break;
+    case 'Escape':
+      if(S.paused){ e.preventDefault(); setPaused(false); setST(log.scrollHeight, true); }
+      break;
+  }
+});
+function scrollBy(delta){ setST(log.scrollTop + delta, false); }
+
+window.addEventListener('beforeunload', function(){
+  if(pollTimer) clearInterval(pollTimer);
+});
+
+updateMask();
+syncPill();
+updateCountLabels();
+renderFooter();
+setStatus('ok', '连接中…');
+
+var sinceParam = new URLSearchParams(location.search).get('since');
+var boot = (
+  sinceParam !== null && /^\d+$/.test(sinceParam)
+    ? (function(){ $('startId').value = sinceParam; return loadRange(Number(sinceParam)); })()
+    : loadInitial()
+);
+boot.then(refreshStats).then(poll).catch(function(e){
+  renderEmpty('error');
+  showErr('初始化失败：' + e.message, function(){ location.reload(); });
+});
+pollTimer = setInterval(poll, POLL_MS);
+})();
+</script>
+
+<script>
+(function(){
+  var el = document.getElementById('navLogin');
+  var logs = document.getElementById('logsNav');
+  if(!el) return;
+  try{
+    var raw = localStorage.getItem('ntad.user');
+    if(raw){
+      var u = JSON.parse(raw);
+      var label = u.role === 'admin' ? '管理员' : '只读用户';
+      el.textContent = u.username + ' · ' + label + ' · 退出';
+      el.title = '点击退出登录';
+      if(logs) logs.hidden = u.role !== 'admin';
+      el.onclick = function(){
+        localStorage.removeItem('ntad.token');
+        localStorage.removeItem('ntad.user');
+        location.reload();
+      };
+    }else{
+      el.title = '点击前往登录';
+      if(logs) logs.hidden = true;
+      el.onclick = function(){ location.href = '/login.html'; };
+    }
+  }catch(e){}
+})();
+</script>
+</body>
+</html>

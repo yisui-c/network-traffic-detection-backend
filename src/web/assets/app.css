@@ -1,0 +1,189 @@
+/* 公共样式：大屏、检测记录、流量模拟、模型指标四个页面共用 */
+
+:root{
+  --bg:#0a0f1c; --card:#111a2e; --card2:#16203a;
+
+  /* 三级线：按 WCAG 1.4.11 非文本对比度分层，不要混用 */
+  --line:#1f2b45;          /* 1.23:1 仅行分隔，值不变 */
+  --line-strong:#2a3a5c;   /* 1.53:1 面板/卡片/表头/弹窗边框 */
+  --line-control:#5a7099;  /* 3.24:1 input/select/可点击标签的边框 */
+
+  --tx:#e6edf7; --tx2:#8b9bb4; --accent:#38bdf8;
+  --atk:#f04b4b; --ok:#22c55e; --warn:#f59e0b;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--tx); min-height:100vh;
+  font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;
+  padding:20px 24px 32px;
+}
+
+/* ---------- 无障碍：统一焦点环 ---------- */
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+:focus:not(:focus-visible){outline:none}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{
+    animation-duration:.01ms!important;
+    animation-iteration-count:1!important;
+    transition-duration:.01ms!important;
+    scroll-behavior:auto!important;
+  }
+}
+
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;gap:16px}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{width:6px;height:28px;background:var(--accent);border-radius:3px;flex-shrink:0}
+h1{font-size:20px;font-weight:600;letter-spacing:1px}
+.sub{font-size:12px;color:var(--tx2);margin-top:3px}
+.badges{display:flex;gap:10px;align-items:center}
+.badge{
+  font-size:12px;padding:6px 12px;border-radius:6px;
+  background:var(--card);border:1px solid var(--line-strong);color:var(--tx2);
+}
+.badge.on{color:var(--ok);border-color:rgba(34,197,94,.4)}
+.badge.off{color:var(--atk);border-color:rgba(240,75,75,.4)}
+/* 降级态：模型不可用但服务仍可判定，用黄色与「正常/异常」区分 */
+.badge.warn{color:var(--warn);border-color:rgba(245,158,11,.45)}
+
+/* 降级提示条：出现在检测结果附近，说明本条结论来自规则而非模型 */
+.degraded-note{
+  display:flex;gap:8px;align-items:flex-start;
+  font-size:12px;line-height:1.6;
+  padding:8px 12px;border-radius:6px;
+  color:var(--warn);
+  background:rgba(245,158,11,.08);
+  border:1px solid rgba(245,158,11,.35);
+}
+.degraded-note b{color:var(--warn);font-weight:600}
+
+.nav{display:flex;gap:6px;margin-left:18px;flex-wrap:wrap}
+.nav a{
+  font-size:13px;color:var(--tx2);text-decoration:none;
+  padding:6px 12px;border-radius:6px;border:1px solid transparent;
+}
+.nav a:hover{color:var(--tx);background:var(--card2)}
+.nav a.on{color:var(--accent);border-color:rgba(56,189,248,.35);background:rgba(56,189,248,.08)}
+
+.panel{
+  background:var(--card);border:1px solid var(--line-strong);border-radius:10px;padding:16px 18px;
+}
+.panel h2{
+  font-size:14px;font-weight:500;margin-bottom:14px;display:flex;
+  align-items:center;gap:8px;color:var(--tx);
+}
+.panel h2::before{content:'';width:3px;height:14px;background:var(--accent);border-radius:2px}
+.panel h2 .tip{margin-left:auto;font-size:11px;color:var(--tx2);font-weight:400}
+
+.kpi{display:grid;gap:14px;margin-bottom:16px}
+.kpi3{grid-template-columns:repeat(3,1fr)}
+.kpi .card{
+  background:var(--card);border:1px solid var(--line);border-radius:10px;
+  padding:16px 18px;position:relative;overflow:hidden;
+}
+.kpi .card::after{content:'';position:absolute;left:0;top:0;width:3px;height:100%;background:var(--accent)}
+.kpi .card.atk::after{background:var(--atk)}
+.kpi .card.warn::after{background:var(--warn)}
+.kpi .card.ok::after{background:var(--ok)}
+.kpi .lbl{font-size:12px;color:var(--tx2);margin-bottom:8px}
+.kpi .val{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums}
+.kpi .unit{font-size:13px;color:var(--tx2);margin-left:4px;font-weight:400}
+
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{
+  text-align:left;color:var(--tx2);font-weight:400;padding:8px 10px;
+  border-bottom:1px solid var(--line-strong);font-size:12px;white-space:nowrap;
+}
+td{padding:9px 10px;border-bottom:1px solid var(--line)}
+tr:last-child td{border-bottom:none}
+tbody tr:hover td{background:rgba(56,189,248,.04)}
+.empty-row{text-align:center;color:var(--tx2);padding:28px 0;font-size:13px}
+
+.sev{font-size:11px;padding:2px 8px;border-radius:4px}
+.sev.高{background:rgba(240,75,75,.15);color:var(--atk)}
+.sev.中{background:rgba(245,158,11,.15);color:var(--warn)}
+.sev.低{background:rgba(56,189,248,.12);color:var(--accent)}
+.st{font-size:12px;color:var(--tx2)}
+.st.done{color:var(--ok)}
+.act{
+  font-size:12px;color:var(--accent);cursor:pointer;border:none;background:none;
+  padding:0;font-family:inherit;
+}
+.act:hover{text-decoration:underline}
+.more{
+  font-size:12px;color:var(--accent);cursor:pointer;border:none;background:none;
+  font-family:inherit;padding:0;
+}
+.more:hover{text-decoration:underline}
+
+select,input[type=text],input[type=number]{
+  background:var(--card2);color:var(--tx);border:1px solid var(--line-control);
+  border-radius:6px;padding:7px 10px;font-size:12px;font-family:inherit;
+}
+select:focus,input:focus{border-color:var(--accent)}
+
+.btn{
+  font-size:13px;padding:7px 14px;border-radius:6px;cursor:pointer;
+  background:var(--card2);border:1px solid var(--line-control);color:var(--tx);
+  font-family:inherit;transition:border-color .15s,color .15s,background .15s;
+}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+/* 主/次/危险靠「填充 + 文字色」区分，边框统一由 --line-control 接管：
+   一旦这里覆盖 border-color，同行相邻按钮的边界权重就会再次不一致 */
+.btn.primary{background:rgba(56,189,248,.12);color:var(--accent)}
+.btn.danger{background:rgba(240,75,75,.12);color:var(--atk)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+
+.pager{display:flex;align-items:center;gap:10px;justify-content:flex-end;
+       padding-top:14px;font-size:12px;color:var(--tx2)}
+.pager button{
+  background:var(--card2);border:1px solid var(--line-control);color:var(--tx);
+  border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer;font-family:inherit;
+}
+.pager button:disabled{opacity:.4;cursor:not-allowed}
+
+.mask{position:fixed;inset:0;background:rgba(5,8,16,.78);display:none;
+      align-items:center;justify-content:center;z-index:50}
+.mask.show{display:flex}
+.modal{background:var(--card);border:1px solid var(--line-strong);border-radius:12px;
+       padding:20px 22px;display:flex;flex-direction:column;max-height:84vh}
+.modal-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.modal-head h3{font-size:15px;font-weight:500}
+.modal-head .close, .drawer-head .close{
+  margin-left:auto;font-size:13px;color:var(--tx2);
+  cursor:pointer;border:none;background:none;font-family:inherit;
+}
+.modal-head .close:hover, .drawer-head .close:hover{color:var(--tx)}
+
+.drawer{
+  position:fixed;top:0;right:0;height:100vh;width:min(540px,94vw);
+  background:var(--card);border-left:1px solid var(--line-strong);
+  transform:translateX(100%);transition:transform .25s ease;z-index:60;
+  display:flex;flex-direction:column;
+}
+.drawer.show{transform:translateX(0)}
+.drawer-mask{position:fixed;inset:0;background:rgba(5,8,16,.6);display:none;z-index:55}
+.drawer-mask.show{display:block}
+.drawer-head{display:flex;align-items:center;gap:10px;padding:16px 20px;
+             border-bottom:1px solid var(--line-strong);flex-shrink:0}
+.drawer-head h3{font-size:15px;font-weight:500}
+.drawer-body{padding:16px 20px;overflow:auto;flex:1}
+/* 抽屉底部固定操作条：读完备特征就地处置，不用退回表格 */
+.drawer-foot{
+  display:flex;align-items:center;gap:10px;padding:14px 20px;flex-shrink:0;
+  border-top:1px solid var(--line-strong);background:var(--card);
+}
+.drawer-foot:empty{display:none}
+.drawer-foot .foot-note{font-size:12px;color:var(--tx2)}
+.drawer-foot .btn{margin-left:auto}
+
+.res-big{font-size:22px;font-weight:600;margin-bottom:4px}
+.res-big.atk{color:var(--atk)} .res-big.ok{color:var(--ok)}
+.dmeta{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:12px;margin:14px 0 18px}
+.dmeta .k{color:var(--tx2)}
+
+.feat-title{font-size:12px;color:var(--tx2);margin-bottom:8px}
+.feat-grid{display:grid;grid-template-columns:1fr auto;gap:0 12px;font-size:12px}
+.feat-grid .k{color:var(--tx2);padding:4px 0;border-bottom:1px solid var(--line)}
+.feat-grid .v{text-align:right;font-variant-numeric:tabular-nums;
+              padding:4px 0;border-bottom:1px solid var(--line)}

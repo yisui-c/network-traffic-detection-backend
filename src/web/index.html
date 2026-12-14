@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>企业网络流量攻击检测系统</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+  /* 大屏专属：只保留仅本页使用的布局规则，公共样式统一在 /assets/app.css */
+  .kpi{grid-template-columns:repeat(5,1fr)}
+
+  /* 待处理告警是全系统唯一需要人动手的数字：有积压用 warn，清零才回到中性色 */
+  .kpi .card.pending-hi::after{background:var(--warn)}
+  .kpi .card.pending-hi .val{color:var(--warn)}
+  .kpi .card.pending-zero::after{background:var(--line)}
+  .kpi .card.pending-zero .val{color:var(--tx)}
+
+  .grid{display:grid;grid-template-columns:1fr 1.15fr;gap:14px;margin-bottom:14px}
+
+  .src-note{display:flex;justify-content:space-between;gap:10px;align-items:center;
+            font-size:11px;color:var(--tx2);margin-bottom:12px;
+            padding:8px 10px;border:1px solid var(--line);border-radius:6px;
+            background:var(--card2)}
+  .src-note a{color:var(--accent);text-decoration:none}
+  .src-note a:hover{text-decoration:underline}
+
+  .result{
+    border:1px solid var(--line-strong);border-radius:8px;padding:14px 16px;min-height:104px;
+    display:flex;flex-direction:column;justify-content:flex-start;
+    background:linear-gradient(180deg,rgba(56,189,248,.05) 0%,rgba(22,32,58,.2) 100%);
+  }
+  .result .empty{color:var(--tx2);font-size:13px;text-align:center;margin:auto 0}
+  .decision-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+  .decision-kicker{font-size:11px;color:var(--accent);letter-spacing:.08em;margin-bottom:2px}
+  .res-label{font-size:30px;font-weight:700;line-height:1.15;letter-spacing:-.02em}
+  .res-label.atk{color:var(--atk)} .res-label.ok{color:var(--ok)}
+  .decision-tags{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+  .res-fam{font-size:11px;color:var(--tx2);padding:3px 8px;border:1px solid var(--line-strong);border-radius:4px;white-space:nowrap}
+  .risk{font-size:11px;padding:3px 8px;border-radius:4px;white-space:nowrap}
+  .risk.高{background:rgba(240,75,75,.15);color:var(--atk)}
+  .risk.中{background:rgba(245,158,11,.15);color:var(--warn)}
+  .risk.低{background:rgba(56,189,248,.12);color:var(--accent)}
+
+  .decision-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}
+  .decision-metrics div{background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
+  .decision-metrics span{display:block;font-size:10px;color:var(--tx2);margin-bottom:3px}
+  .decision-metrics b{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+
+  .proba{margin-top:4px;padding-top:10px;border-top:1px solid var(--line)}
+  .proba-h{font-size:11px;color:var(--tx2);margin-bottom:8px}
+  .proba-bars{display:flex;gap:3px;height:34px;align-items:flex-end}
+  .proba-bars i{display:block;flex:1;min-width:4px;border-radius:3px 3px 0 0;
+                background:var(--line-strong);transition:height .35s}
+  .proba-bars i.top1{background:var(--atk);box-shadow:0 0 10px rgba(240,75,75,.35)}
+  .proba-bars i.top2{background:var(--warn)}
+  .proba-top{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--tx2);margin-top:9px}
+  .proba-top b{color:var(--tx);font-weight:600}
+  .proba-top .gap{color:var(--accent)}
+  .decision-foot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;
+                 font-size:10px;color:var(--tx2);margin-top:10px;padding-top:8px;border-top:1px dashed var(--line)}
+  .feat-note{font-size:11px;color:var(--tx2);line-height:1.7;margin:-2px 0 10px}
+  .feat-group{border:1px solid var(--line);border-radius:7px;padding:10px 12px;margin-bottom:10px;background:var(--card2)}
+  .feat-group h4{font-size:12px;color:var(--tx);font-weight:500;margin:0 0 8px}
+  .feat-group h4 span{font-size:10px;color:var(--tx2);font-weight:400;margin-left:6px}
+
+  #trend{height:268px}
+  #family{height:268px}
+
+  .grp-row{display:flex;align-items:center;gap:10px;width:100%;margin-bottom:7px}
+  .grp-name{font-size:11px;color:var(--tx2);min-width:58px;flex-shrink:0}
+  .samples-inner{display:flex;flex-wrap:wrap;gap:7px}
+  .note{font-size:11px;color:var(--tx2);line-height:1.7;margin-top:10px;padding-left:2px}
+  .role-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+               font-size:11px;color:var(--tx2);margin:-6px 0 14px;
+               padding:7px 10px;border:1px solid var(--line);border-radius:6px;
+               background:var(--card2)}
+  .role-banner b{color:var(--tx);font-weight:500}
+  .role-banner .ro{color:var(--accent)}
+  .readonly-note{font-size:11px;color:var(--tx2)}
+
+  .modal{width:min(980px,92vw);max-height:82vh}
+  .filters{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+  .filters select{border:1px solid var(--line-control);padding:6px 10px}
+  .modal-body{overflow:auto;flex:1;min-height:120px}
+  .pager{padding-top:12px}
+
+  tbody tr[data-aid]{cursor:pointer}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo"></div>
+    <div>
+      <h1>企业网络流量攻击检测系统</h1>
+      <div class="sub">CIC-IDS-2017 · LightGBM · 实时流量研判</div>
+    </div>
+    <nav class="nav">
+      <a href="/" class="on">大屏</a>
+      <a href="/flows.html">检测记录</a>
+      <a href="/model.html">模型指标</a>
+      <a href="/simulate.html">实时接收</a>
+      <a href="/batch.html">批量检测</a>
+      <a href="/logs.html" id="logsNav" hidden>操作日志</a>
+    </nav>
+  </div>
+  <div class="badges">
+    <div class="badge" id="userBadge">未登录</div>
+    <div class="badge" id="modelBadge">模型状态检测中</div>
+    <div class="badge" id="clock"></div>
+  </div>
+</header>
+
+<div class="role-banner" id="roleBanner">
+  <b id="roleName">未登录 · 只读浏览</b>
+  <span id="roleCap">可查看大屏与检测记录；告警处置和操作日志需要管理员登录。</span>
+</div>
+
+<section class="kpi">
+  <div class="card"><div class="lbl">累计检测流量</div><div class="val" id="kTotal">-</div></div>
+  <div class="card atk"><div class="lbl">识别攻击流量</div><div class="val" id="kAttack">-</div></div>
+  <div class="card warn"><div class="lbl">攻击占比</div><div class="val" id="kRate">-<span class="unit">%</span></div></div>
+  <div class="card" id="kpiPending"><div class="lbl">待处理告警</div><div class="val" id="kPending">-</div></div>
+  <div class="card"><div class="lbl">模型准确率<span style="font-size:10px;opacity:.6">（测试集）</span></div><div class="val" id="kAcc">-<span class="unit">%</span></div></div>
+</section>
+
+<section class="grid">
+  <div class="panel">
+    <h2>最新检测</h2>
+    <div class="src-note" id="srcNote">
+      <span>数据源：独立流量发生器</span>
+      <a href="/simulate.html">查看实时接收流 →</a>
+    </div>
+    <div class="result" id="result"><div class="empty">等待外部流量进入系统</div></div>
+  </div>
+  <div class="panel">
+    <h2>检测趋势<span class="tip"><select id="daysSel" style="padding:4px 8px;font-size:11px">
+      <option value="7">近 7 天</option>
+      <option value="14">近 14 天</option>
+      <option value="30">近 30 天</option>
+    </select></span></h2>
+    <div id="trend"></div>
+  </div>
+</section>
+
+<section class="grid">
+  <div class="panel">
+    <h2>攻击族分布</h2>
+    <div id="family"></div>
+  </div>
+  <div class="panel">
+    <h2>最新告警<span class="tip"><a class="more" href="/flows.html?is_attack=true">查看全部</a></span></h2>
+    <table>
+      <thead><tr><th>时间</th><th>攻击类型</th><th>等级</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody id="alertBody"><tr><td colspan="5" class="empty-row">加载中…</td></tr></tbody>
+    </table>
+  </div>
+</section>
+
+<div class="drawer-mask" id="alertDrawerMask"></div>
+<aside class="drawer" id="alertDrawer">
+  <div class="drawer-head">
+    <h3>告警详情</h3>
+    <button class="close" id="alertDrawerClose">关闭</button>
+  </div>
+  <div class="drawer-body" id="alertDrawerBody"></div>
+  <div class="drawer-foot" id="alertDrawerFoot"></div>
+</aside>
+
+<script>
+const API = '';
+let trendChart, familyChart;
+
+function fmtTime(s){
+  if(!s) return '-';
+  return String(s).replace('T',' ').slice(0,19);
+}
+
+async function api(path, opt){
+  opt = opt || {};
+  // 登录后自动带上 Bearer Token：处置类接口会据此校验角色
+  const token = localStorage.getItem('ntad.token');
+  if(token){
+    opt.headers = Object.assign({}, opt.headers, {'Authorization': 'Bearer ' + token});
+  }
+  const res = await fetch(API + path, opt);
+  if(!res.ok){
+    const txt = await res.text();
+    throw new Error(res.status + ' ' + txt.slice(0,200));
+  }
+  return res.json();
+}
+
+function initCharts(){
+  trendChart = echarts.init(document.getElementById('trend'));
+  familyChart = echarts.init(document.getElementById('family'));
+  familyChart.on('click', p=>{
+    if(p && p.name){
+      window.location.href = '/flows.html?family=' + encodeURIComponent(p.name);
+    }
+  });
+  window.addEventListener('resize', ()=>{ trendChart.resize(); familyChart.resize(); });
+}
+
+const AXIS_TX = '#8b9bb4', LINE = '#1f2b45';
+
+function renderTrend(trend){
+  trendChart.setOption({
+    grid:{left:8,right:12,top:24,bottom:8,containLabel:true},
+    tooltip:{trigger:'axis',backgroundColor:'#111a2e',borderColor:LINE,textStyle:{color:'#e6edf7',fontSize:12}},
+    legend:{data:['总流量','攻击流量'],right:0,top:0,textStyle:{color:AXIS_TX,fontSize:11},itemWidth:14,itemHeight:8},
+    xAxis:{
+      type:'category',
+      data:trend.map(t=>t.date.slice(5)),
+      axisLine:{lineStyle:{color:LINE}},
+      axisLabel:{color:AXIS_TX,fontSize:11}
+    },
+    yAxis:{
+      type:'value', minInterval:1,
+      splitLine:{lineStyle:{color:'rgba(31,43,69,.6)'}},
+      axisLabel:{color:AXIS_TX,fontSize:11}
+    },
+    series:[
+      {name:'总流量',type:'line',smooth:true,symbolSize:6,data:trend.map(t=>t.total),
+       itemStyle:{color:'#38bdf8'},lineStyle:{width:2},
+       areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[
+         {offset:0,color:'rgba(56,189,248,.28)'},{offset:1,color:'rgba(56,189,248,0)'}])}},
+      {name:'攻击流量',type:'line',smooth:true,symbolSize:6,data:trend.map(t=>t.attack),
+       itemStyle:{color:'#f04b4b'},lineStyle:{width:2},
+       areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[
+         {offset:0,color:'rgba(240,75,75,.25)'},{offset:1,color:'rgba(240,75,75,0)'}])}}
+    ]
+  });
+}
+
+function renderFamily(rows){
+  const attack = rows.filter(r=>r.is_attack).sort((a,b)=>b.count-a.count).slice(0,8);
+  const data = attack.length ? attack : rows.slice(0,8);
+  // 这张图表达"攻击分布"，必须服从"攻击=红"的全局语义：横向渐变，深→亮读作数量压力
+  const barColor = new echarts.graphic.LinearGradient(0,0,1,0,[
+    {offset:0,color:'rgba(240,75,75,.30)'},{offset:1,color:'#f04b4b'}]);
+  familyChart.setOption({
+    grid:{left:8,right:44,top:12,bottom:8,containLabel:true},
+    tooltip:{trigger:'axis',axisPointer:{type:'shadow'},backgroundColor:'#111a2e',borderColor:LINE,textStyle:{color:'#e6edf7',fontSize:12}},
+    xAxis:{type:'value',splitLine:{lineStyle:{color:'rgba(31,43,69,.6)'}},axisLabel:{color:AXIS_TX,fontSize:11}},
+    yAxis:{type:'category',data:data.map(d=>d.family).reverse(),
+           axisLine:{lineStyle:{color:LINE}},axisLabel:{color:AXIS_TX,fontSize:11}},
+    series:[{
+      type:'bar',barWidth:14,
+      data:data.map(d=>d.count).reverse(),
+      itemStyle:{color:barColor,borderRadius:[0,4,4,0]},
+      label:{show:true,position:'right',color:AXIS_TX,fontSize:11}
+    }]
+  });
+}
+
+function renderAlerts(list){
+  const body = document.getElementById('alertBody');
+  body.innerHTML = list.length
+    ? alertRows(list)
+    : '<tr><td colspan="5" class="empty-row">暂无告警，系统运行正常</td></tr>';
+  bindHandleButtons(body, refresh);
+  body.querySelectorAll('tr[data-aid]').forEach(tr=>{
+    tr.onclick = e=>{
+      if(e.target.classList.contains('act')) return;
+      openAlertDrawer(tr.dataset.aid);
+    };
+  });
+}
+
+async function refresh(){
+  const days = document.getElementById('daysSel').value || 7;
+  try{
+    const [stats, alerts, metrics] = await Promise.all([
+      api('/api/stats/overview?days=' + days),
+      api('/api/alerts?limit=5'),
+      api('/api/model/metrics').catch(()=>null)
+    ]);
+    document.getElementById('kTotal').textContent = stats.total_flows.toLocaleString();
+    document.getElementById('kAttack').textContent = stats.attack_flows.toLocaleString();
+    document.getElementById('kRate').innerHTML = (stats.attack_rate*100).toFixed(1) + '<span class="unit">%</span>';
+    document.getElementById('kPending').textContent = stats.pending_alerts;
+    // 有积压 → warn（要人动手）；清零 → 回到中性，不用绿色冒充"一切正常"
+    const pendingCard = document.getElementById('kpiPending');
+    pendingCard.classList.toggle('pending-hi', stats.pending_alerts > 0);
+    pendingCard.classList.toggle('pending-zero', !(stats.pending_alerts > 0));
+    // 准确率取自测试集评估（离线指标），不是这批线上流量的实时准确率——
+    // 线上没有人工标注，无法算准确率，标签里已注明「测试集」避免误读。
+    if(metrics && metrics.metrics && metrics.metrics.accuracy != null){
+      const m = metrics.metrics;
+      const acc = document.getElementById('kAcc');
+      acc.innerHTML = (m.accuracy*100).toFixed(2) + '<span class="unit">%</span>';
+      acc.parentElement.title = m.macro_f1_family != null
+        ? `族级宏平均 F1 ${(m.macro_f1_family*100).toFixed(2)}%，` +
+          `最小族召回 ${(m.min_recall_family*100).toFixed(2)}%（${m.min_recall_family_name}）`
+        : '';
+    }
+    renderTrend(stats.trend);
+    renderFamily(stats.by_family);
+    renderAlerts(alerts.items);
+    loadLatestDecision();
+  }catch(e){
+    console.error('刷新失败', e);
+  }
+}
+
+function esc(s){
+  return String(s == null ? '' : s)
+    .replace(/\uFFFD/g,'-')
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+function sourceText(d){
+  if(d.source === 'b_testset') return '测试集流量';
+  if(d.source === 'raw_csv_fallback') return '原始流量样本';
+  return d.source ? esc(d.source) : '外部发生器';
+}
+
+async function loadLatestDecision(){
+  const box = document.getElementById('result');
+  try{
+    const d = await api('/api/detect/latest');
+    if(!d){
+      box.innerHTML = '<div class="empty">等待外部流量进入系统</div>';
+      return;
+    }
+    const r = d.result || {};
+    const ranked = Object.entries(d.probabilities || {}).sort((a,b)=>b[1]-a[1]);
+    const first = ranked[0] || [r.label || '-', Number(r.confidence || 0)];
+    const second = ranked[1] || ['-', 0];
+    const maxP = Math.max(first[1], 0.000001);
+    const topPct = Number(first[1]) * 100;
+    const secondPct = Number(second[1]) * 100;
+    const gap = topPct - secondPct;
+    const bars = ranked.map(([name,v],i)=>{
+      const cls = i === 0 ? 'top1' : (i === 1 ? 'top2' : '');
+      const h = Math.max(12, Number(v) / maxP * 100);
+      return `<i class="${cls}" style="height:${h.toFixed(1)}%" title="${esc(name)} ${(Number(v)*100).toFixed(2)}%"></i>`;
+    }).join('');
+    const sample = d.sample_id != null ? '样本 #' + esc(d.sample_id) : '样本编号未记录';
+    const alert = d.alert_id != null ? '已生成告警 #' + esc(d.alert_id) : '未生成告警';
+
+    // 降级路径：模型不可用时结论来自阈值规则，概率分布不存在，
+    // 必须显式告诉使用者「这条不是模型判的」，否则会被当成模型输出。
+    if(d.degraded){
+      const hits = (d.rule_hits || []).map(r=>
+        `<li><b>${esc(r.code)}</b>：${esc(r.reason)}（置信 ${(Number(r.confidence)*100).toFixed(0)}%）</li>`
+      ).join('');
+      box.innerHTML = `
+        <div class="decision-head">
+          <div>
+            <div class="decision-kicker">规则判定面板（降级模式）</div>
+            <div class="res-label ${r.is_attack?'atk':'ok'}">${esc(r.label)}</div>
+          </div>
+          <div class="decision-tags">
+            <span class="res-fam">${esc(r.family)}</span>
+            <span class="risk ${esc(r.risk)}">风险 ${esc(r.risk)}</span>
+          </div>
+        </div>
+        <div class="degraded-note" style="margin:12px 0">
+          <span>⚠</span>
+          <span><b>本条由规则判定</b>，非模型输出。模型加载失败，系统已降级为阈值规则，
+                只判断「是否可疑」，不细分攻击类型，置信度上限 50%。</span>
+        </div>
+        <div class="decision-metrics">
+          <div><span>置信度</span><b>${(Number(r.confidence||0)*100).toFixed(0)}%</b></div>
+          <div><span>命中规则</span><b>${(d.rule_hits||[]).length} 条</b></div>
+          <div><span>决策耗时</span><b>${Number(d.cost_ms || 0).toFixed(1)} ms</b></div>
+          <div><span>判定来源</span><b>规则引擎</b></div>
+        </div>
+        ${hits ? `<div class="proba"><div class="proba-h">命中规则明细</div>
+          <ul style="margin:8px 0 0 18px;font-size:13px;line-height:2;color:var(--tx)">${hits}</ul></div>`
+          : '<div class="empty-row">未命中任何规则，判为正常流量</div>'}
+        <div class="decision-foot">
+          <span>来源：${sourceText(d)}</span>
+          <span>${sample}</span>
+          <span>记录 #${d.flow_id || '-'}</span>
+          <span>${alert}</span>
+        </div>`;
+      return;
+    }
+
+    box.innerHTML = `
+      <div class="decision-head">
+        <div>
+          <div class="decision-kicker">模型决策面板</div>
+          <div class="res-label ${r.is_attack?'atk':'ok'}">${esc(r.label)}</div>
+        </div>
+        <div class="decision-tags">
+          <span class="res-fam">${esc(r.family)}</span>
+          <span class="risk ${esc(r.risk)}">风险 ${esc(r.risk)}</span>
+        </div>
+      </div>
+      <div class="decision-metrics">
+        <div><span>置信度</span><b>${topPct.toFixed(2)}%</b></div>
+        <div><span>领先第二名</span><b>${gap.toFixed(2)} pp</b></div>
+        <div><span>决策耗时</span><b>${Number(d.cost_ms || 0).toFixed(1)} ms</b></div>
+        <div><span>模型版本</span><b>${esc(d.model_version)}</b></div>
+      </div>
+      <div class="proba">
+        <div class="proba-h">${ranked.length} 类概率分布 · 红色为 Top1，黄色为 Top2</div>
+        <div class="proba-bars">${bars}</div>
+        <div class="proba-top">
+          <span>#1 <b>${esc(first[0])}</b> ${topPct.toFixed(2)}%</span>
+          <span>#2 <b>${esc(second[0])}</b> ${secondPct.toFixed(2)}%</span>
+          <span class="gap">领先 ${gap.toFixed(2)} 个百分点</span>
+        </div>
+      </div>
+      <div class="decision-foot">
+        <span>来源：${sourceText(d)}</span>
+        <span>${sample}</span>
+        <span>记录 #${d.flow_id || '-'}</span>
+        <span>${alert}</span>
+      </div>`;
+  }catch(e){
+    box.innerHTML = '<div class="empty" style="color:var(--atk)">决策面板加载失败: ' + esc(e.message) + '</div>';
+  }
+}
+
+function renderUser(){
+  const badge = document.getElementById('userBadge');
+  const logsNav = document.getElementById('logsNav');
+  const roleName = document.getElementById('roleName');
+  const roleCap = document.getElementById('roleCap');
+  const user = currentUser();
+
+  if(!user){
+    badge.textContent = '未登录 · 去登录';
+    badge.className = 'badge';
+    badge.style.cursor = 'pointer';
+    badge.title = '点击前往登录';
+    badge.onclick = () => { location.href = '/login.html'; };
+    roleName.textContent = '未登录 · 只读浏览';
+    roleCap.textContent = '可查看大屏与检测记录；告警处置和操作日志需要管理员登录。';
+    logsNav.hidden = true;
+    return;
+  }
+
+  const label = roleLabel(user.role);
+  badge.textContent = user.username + ' · ' + label;
+  badge.className = 'badge' + (user.role === 'admin' ? ' on' : '');
+  badge.style.cursor = 'pointer';
+  badge.title = '角色：' + label + '，点击退出登录';
+  badge.onclick = () => {
+    localStorage.removeItem('ntad.token');
+    localStorage.removeItem('ntad.user');
+    location.reload();
+  };
+  roleName.textContent = user.username + ' · ' + label;
+  roleCap.textContent = user.role === 'admin'
+    ? '可查看全量数据、处置告警、查看操作日志。'
+    : '可查看大屏与检测记录，不能处置告警或查看操作日志。';
+  logsNav.hidden = user.role !== 'admin';
+}
+
+async function checkModel(){
+  const b = document.getElementById('modelBadge');
+  try{
+    const h = await api('/api/health');
+    const m = h.model || {};
+    if(m.loaded){
+      // 三态之一：模型正常
+      b.className = 'badge on';
+      b.textContent = '检测引擎正常';
+      b.title = `模型 ${m.stem}，输入 ${h.n_features} 维流量特征`;
+    }else if(m.degraded){
+      // 三态之二：模型不可用，但已降级为规则判定——服务仍可用
+      b.className = 'badge warn';
+      b.textContent = '已降级：规则判定';
+      b.title = '模型加载失败，当前由阈值规则给出结论（置信度上限 50%）。'
+        + '规则只判断「是否可疑」，不细分攻击类型。原因：'
+        + (m.fallback_reason || m.error || '未知');
+    }else{
+      // 三态之三：既没有模型也没有降级能力
+      b.className = 'badge off';
+      b.textContent = '检测引擎异常';
+      b.title = m.fallback_reason || m.error || '';
+    }
+  }catch(e){
+    b.className = 'badge off';
+    b.textContent = '服务未连接';
+  }
+}
+
+const FEATURE_GROUPS = [
+  {name:'IAT 时间间隔', test:n=>n.includes('IAT')},
+  {name:'TCP 标志位', test:n=>n.includes('Flag')},
+  {name:'子流 / Bulk', test:n=>n.includes('Subflow') || n.includes('Bulk')},
+  {name:'TCP 窗口', test:n=>n.includes('Win')},
+  {name:'Active / Idle', test:n=>n.startsWith('Active') || n.startsWith('Idle')},
+  {name:'包长分布', test:n=>n.includes('Length') || n.includes('Packet Size') || n.includes('Segment Size') || n.startsWith('min_seg')},
+  {name:'流级速率 / 包数', test:n=>n.includes('Packets') || n.includes('Bytes/s') || n.includes('Flow') || n.includes('Port') || n.includes('Down/Up') || n.startsWith('act_data')},
+  {name:'其他', test:()=>true}
+];
+
+function groupedFeatures(features){
+  const groups = FEATURE_GROUPS.map(g=>({name:g.name, items:[]}));
+  Object.entries(features || {}).forEach(([name, value])=>{
+    const idx = FEATURE_GROUPS.findIndex(g=>g.test(name));
+    groups[idx < 0 ? groups.length - 1 : idx].items.push([name, value]);
+  });
+  return groups.filter(g=>g.items.length);
+}
+
+function featureGroupsHtml(features, title){
+  const groups = groupedFeatures(features);
+  const total = Object.keys(features || {}).length;
+  return `
+    <div class="feat-title">${title || '入模特征'}（${total} 项，按特征族分组）</div>
+    <div class="feat-note">按特征族查看本条样本取值，便于快速定位。</div>
+    ${groups.map(g=>`
+      <div class="feat-group">
+        <h4>${g.name}<span>${g.items.length} 项</span></h4>
+        <div class="feat-grid">
+          ${g.items.map(([k,v])=>`<div class="k">${k}</div><div class="v">${Number(v).toFixed(4)}</div>`).join('')}
+        </div>
+      </div>`).join('')}`;
+}
+
+function currentUser(){
+  try{ return JSON.parse(localStorage.getItem('ntad.user') || 'null'); }
+  catch(e){ return null; }
+}
+
+function isAdmin(){
+  const u = currentUser();
+  return !!(u && u.role === 'admin');
+}
+
+function roleLabel(role){
+  if(role === 'admin') return '管理员';
+  if(role === 'viewer') return '只读用户';
+  return '未登录';
+}
+
+function alertRows(items){
+  return items.map(a=>{
+    const action = !isAdmin()
+      ? '<span class="readonly-note">只读</span>'
+      : (a.status === '未处理'
+        ? `<button class="act" data-id="${a.id}" data-to="已处理">标记已处理</button>`
+        : `<button class="act" data-id="${a.id}" data-to="未处理">撤回</button>`);
+    return `
+    <tr data-aid="${a.id}">
+      <td style="color:var(--tx2)">${fmtTime(a.created_at)}</td>
+      <td>${a.attack_type}</td>
+      <td><span class="sev ${a.severity}">${a.severity}</span></td>
+      <td class="st ${a.status==='已处理'?'done':''}">${a.status}</td>
+      <td>${action}</td>
+    </tr>`;
+  }).join('');
+}
+
+function bindHandleButtons(root, after){
+  root.querySelectorAll('.act').forEach(btn=>{
+    btn.onclick = async ()=>{
+      const target = btn.dataset.to || '已处理';
+      const label = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '处理中';
+      try{
+        await api('/api/alerts/' + btn.dataset.id + '/handle', {
+          method:'PATCH',
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({status: target})
+        });
+        after();
+      }catch(e){
+        btn.disabled = false;
+        btn.textContent = label;
+      }
+    };
+  });
+}
+
+// 当前抽屉里的告警（含最新状态），供底部操作条就地更新
+let drawerAlert = null;
+
+function nowText(){
+  const d = new Date(), p = n => String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+// 抽屉底部固定操作条：读完备特征就地处置，不必关掉抽屉回表格
+function renderDrawerFoot(){
+  const foot = document.getElementById('alertDrawerFoot');
+  if(!drawerAlert){ foot.innerHTML = ''; return; }
+  if(!isAdmin()){
+    foot.innerHTML = '<span class="foot-note">当前角色只读，告警处置需管理员登录。</span>';
+    return;
+  }
+  const pending = drawerAlert.status === '未处理';
+  foot.innerHTML = `
+    <span class="foot-note">当前状态 <span class="st ${drawerAlert.status==='已处理'?'done':''}" id="drawerStatus">${drawerAlert.status}</span></span>
+    <button class="btn ${pending?'primary':''}" id="drawerActBtn">${pending?'标记已处理':'撤回'}</button>`;
+  document.getElementById('drawerActBtn').onclick = async e => {
+    const btn = e.currentTarget;
+    const target = pending ? '已处理' : '未处理';
+    btn.disabled = true;
+    btn.textContent = '处理中…';
+    try{
+      await api('/api/alerts/' + drawerAlert.id + '/handle', {
+        method:'PATCH',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({status: target})
+      });
+      drawerAlert.status = target;
+      // 原地更新抽屉内文案，不关闭抽屉
+      const st = document.getElementById('drawerStatus');
+      const htime = document.getElementById('drawerHandleTime');
+      const subline = document.getElementById('drawerSubline');
+      if(st){ st.textContent = target; st.classList.toggle('done', target === '已处理'); }
+      if(htime) htime.textContent = target === '已处理' ? nowText() : '未处置';
+      if(subline) subline.textContent = `风险等级 ${drawerAlert.severity} · 当前状态 ${target}`;
+      renderDrawerFoot();
+      refresh();
+    }catch(err){
+      btn.disabled = false;
+      btn.textContent = pending ? '标记已处理' : '撤回';
+      btn.title = '处置失败：' + err.message;
+    }
+  };
+}
+
+async function openAlertDrawer(id){
+  const drawer = document.getElementById('alertDrawer');
+  const mask = document.getElementById('alertDrawerMask');
+  const box = document.getElementById('alertDrawerBody');
+  const foot = document.getElementById('alertDrawerFoot');
+  box.innerHTML = '<div class="empty-row">加载中…</div>';
+  foot.innerHTML = '';
+  drawerAlert = null;
+  drawer.classList.add('show');
+  mask.classList.add('show');
+
+  try{
+    const d = await api('/api/alerts/' + id);
+    drawerAlert = { id: d.id, status: d.status, severity: d.severity };
+    const f = d.flow;
+    const feats = f ? Object.entries(f.features) : [];
+    box.innerHTML = `
+      <div class="res-big atk">${d.attack_type}</div>
+      <div id="drawerSubline" style="font-size:12px;color:var(--tx2)">风险等级 ${d.severity} · 当前状态 ${d.status}</div>
+      <div class="dmeta">
+        <span class="k">告警编号</span><span>#${d.id}</span>
+        <span class="k">触发时间</span><span>${fmtTime(d.created_at)}</span>
+        <span class="k">处置时间</span><span id="drawerHandleTime">${d.handle_time ? fmtTime(d.handle_time) : '未处置'}</span>
+        <span class="k">关联记录</span><span>${f ? '#' + f.id : '-'}</span>
+        <span class="k">数据来源</span><span>数据集特征样本（无真实 IP）</span>
+        <span class="k">模型置信度</span><span>${f ? (f.confidence * 100).toFixed(4) + '%' : '-'}</span>
+      </div>
+      ${feats.length ? featureGroupsHtml(f.features, '触发这条告警的入模特征') : ''}`;
+    renderDrawerFoot();
+  }catch(e){
+    box.innerHTML = '<div class="empty-row" style="color:var(--atk)">加载失败: ' + e.message + '</div>';
+  }
+}
+
+function closeAlertDrawer(){
+  document.getElementById('alertDrawer').classList.remove('show');
+  document.getElementById('alertDrawerMask').classList.remove('show');
+  drawerAlert = null;
+  document.getElementById('alertDrawerFoot').innerHTML = '';
+}
+
+function bindPage(){
+  document.getElementById('daysSel').onchange = ()=>{ refresh(); };
+  document.getElementById('alertDrawerClose').onclick = closeAlertDrawer;
+  document.getElementById('alertDrawerMask').onclick  = closeAlertDrawer;
+  document.addEventListener('keydown', e=>{
+    if(e.key === 'Escape') closeAlertDrawer();
+  });
+}
+
+function tick(){
+  const d = new Date();
+  const p = n => String(n).padStart(2,'0');
+  document.getElementById('clock').textContent =
+    `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+initCharts();
+bindPage();
+renderUser();
+checkModel();
+refresh();
+tick();
+setInterval(refresh, 5000);
+setInterval(tick, 1000);
+</script>
+</body>
+</html>
